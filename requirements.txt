@@ -1,0 +1,4 @@
+pytube
+fastapi
+faster-whisper
+sqlalchemy
