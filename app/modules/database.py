@@ -5,35 +5,47 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.dialects.postgresql import TEXT, INTEGER, DATE
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import ForeignKey, MetaData
-from config import DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_SCHEMA, DB_USER
+from app.src.config import dbConnection 
 
 URL = URL.create(
-    drivername="postgresql",
-    username=DB_USER,
-    password=DB_PASSWORD,
-    host=DB_HOST,
-    port=DB_PORT,
-    database=DB_NAME,
+    drivername="postgresql+psycopg2",
+    username="postgres",                   #dbConnection['DB_USER'],
+    password="12345",                   #dbConnection['DB_PASSWORD'],
+    host="localhost",          #dbConnection['DB_HOST'],
+    port=5432,                  #dbConnection['DB_PORT'],
+    database="newschatbot"                   #dbConnection['DB_NAME'],
 )
 
 ENGINE = create_engine(
-    URL, connect_args={"options": "-csearch_path={}".format(DB_SCHEMA)}
-)
+    URL)
+    # , 
+#     connect_args={"options": "-csearch_path={}".format("public")}  #dbConnection['DB_SCHEMA']
+# )
 
 Session = sessionmaker(autoflush=False, autocommit=False, bind=ENGINE)
 
 
-def get_db() -> Generator:
-    db = Session()
+def get_db_session() -> Generator:
+    base = declarative_base()
+    base.metadata.create_all(ENGINE)
+    #print(URL)
+    """
+    Returns a new SQLAlchemy session for the PostgreSQL database.
+    """
+    # Create a new session
+    session = Session()
     try:
-        yield db
+        yield session  # This will be used in FastAPI or similar frameworks
+    except: 
+        print("Error creating session")
     finally:
-        db.close()
+        session.close()  # Ensure the session is closed after use
 
 
 class Base(DeclarativeBase):
-    metadata = MetaData(schema=DB_SCHEMA)
+    metadata = MetaData(schema=dbConnection['DB_SCHEMA'])
 
 
 class Status(Base):
@@ -80,6 +92,8 @@ def add_ingested(
     db.commit()
     return ingested.id
 
+def get_title(db: Session, url : str) -> str: # type: ignore
+    return db.query(Ingested).filter_by(url=url).title
 
 def add_status(db: Session, status: int, description: str) -> int:  # type: ignore
     status = Status(status, description)
@@ -92,3 +106,4 @@ def add_status(db: Session, status: int, description: str) -> int:  # type: igno
 
 def video_exists(db: Session, url: str) -> bool: # type: ignore
     return db.query(Ingested).filter_by(url=url).first() is not None
+

@@ -4,6 +4,8 @@ CREATE TABLE "status"(
 );
 ALTER TABLE
     "status" ADD PRIMARY KEY("status");
+
+    
 CREATE TABLE "ingested"(
     "id" INTEGER NOT NULL GENERATED ALWAYS AS IDENTITY,
     "title" VARCHAR(255) NOT NULL,
