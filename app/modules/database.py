@@ -2,9 +2,10 @@ import datetime
 from typing import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import TEXT, INTEGER, DATE
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import ForeignKey, MetaData
 from app.src.config import dbConnection 
@@ -85,6 +86,7 @@ def add_ingested(
     insertDate: datetime.date,
     status: int,
 ) -> int:
+    title = title.replace(" |", " ")
     ingested = Ingested(title, url, uploadDate, insertDate, status)
     db.add(ingested)
     db.flush()
@@ -92,8 +94,27 @@ def add_ingested(
     db.commit()
     return ingested.id
 
-def get_title(db: Session, url : str) -> str: # type: ignore
-    return db.query(Ingested).filter_by(url=url).title
+def update_ingested_status(db: Session, url: str, status: int) -> bool: # type: ignore
+    try:
+        ingestedObj = db.query(Ingested).filter_by(url=url).first()
+        if ingestedObj:
+            ingestedObj.status = status
+            db.flush()
+            db.refresh(ingestedObj)
+            db.commit()
+            return True
+    except Exception as e:
+        #raise (f"Error updating status for URL {url}: {e}")
+        return False
+
+def get_title_by_url(session: Session, url: str) -> str: # type: ignore
+    try:
+        result = session.execute(select(Ingested.title).where(Ingested.url == url))
+        title = result.scalar_one_or_none() 
+        return title
+    except Exception as e:
+        raise Exception(f"Error retrieving title for URL {url}: {e}")
+        return None
 
 def add_status(db: Session, status: int, description: str) -> int:  # type: ignore
     status = Status(status, description)

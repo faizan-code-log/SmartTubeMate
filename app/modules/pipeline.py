@@ -3,8 +3,8 @@ from pytube import Channel, YouTube
 from app.src.config import TRANSCRIPT_DIR, AUDIO_DIR
 import logging
 import os
-from datetime import datetime
-from app.modules.database import add_ingested, get_db_session, video_exists, get_title
+from datetime import date
+from app.modules.database import *
 
 # logger = logging.getLogger(__name__)
 # logging.basicConfig(filename="../logs/myapp.log", level=logging.INFO)
@@ -40,8 +40,8 @@ class Pipeline:
                         stream = video.streams.filter(only_audio=True).first()
                         stream.download(output_path=AUDIO_DIR)#, filename=f"{video_url}.mp4")
                         print("video downloaded")
-                        print(f"Video title : {video.title}, video_url : {video_url}, upload_Date : {video.publish_date}, insert_Date : {datetime.now().date()}, status : 1")
-                        id = add_ingested(session, video.title, video_url, video.publish_date, datetime.now().date(), 1)        #In progress
+                        print(f"Video title : {video.title}, video_url : {video_url}, upload_Date : {video.publish_date}, insert_Date : {date.today()}, status : 1")
+                        id = add_ingested(session, video.title, video_url, video.publish_date, date.today(), 1)        #In progress
                         print(f"Video with Id {id} downloaded")
                         ingested_videos_url.append(video_url)
                     else:
@@ -52,7 +52,7 @@ class Pipeline:
 
         return ingested_videos_url
 
-    def doTranscription(self, video_url: str):
+    def doTranscription(self, video_url: str) -> bool:
         # model_size = "tiny"
         # # # Run on GPU with FP16
         # # model = WhisperModel(model_size, device="cuda", compute_type="float16")
@@ -70,24 +70,41 @@ class Pipeline:
         model = WhisperModel(model_size, device="cpu", compute_type="int8")
 
         for session in get_db_session():
-            video_title = get_title(session, url=video_url)
-            filename = video_title + ".mp4"
-            mp4_path = os.path.join(AUDIO_DIR, filename)
-            if os.path.exists(mp4_path):
-                text_output_path = os.path.join(
-                    TRANSCRIPT_DIR, os.path.splitext(filename)[0] + ".txt"
-                )
+            try:
+                video_title = get_title_by_url(session, url=video_url)
+            except Exception as e:
+                print(e)
+                return False
+        
+        filename = video_title + ".mp4"
+        filename = filename.replace(" |", "")
+        mp4_path = os.path.join(AUDIO_DIR, filename)
+        print(mp4_path)
+        if os.path.exists(mp4_path):
+            print("mp4 path exists")
+            text_output_path = os.path.join(
+                TRANSCRIPT_DIR, os.path.splitext(filename)[0] + ".txt"
+            )
 
             # Transcription
-            segments, info = model.transcribe(mp4_path, beam_size=5)
+            print(text_output_path)
+            try:
+                segments, info = model.transcribe(mp4_path, beam_size=5)
+                with open(text_output_path, "w", encoding="utf-8") as f:
+                    # f.write(
+                    #     "Detected language: %s (Probability: %f)\n\n"
+                    #     % (info.language, info.language_probability)
+                    # )
+                    for segment in segments:
+                        f.write(segment.text)
+            except Exception as e:
+                print("Error while transcripting")
+                return False
+            # logger(f"Transcription saved to: {text_output_path}")
 
-            with open(text_output_path, "w", encoding="utf-8") as f:
-                # f.write(
-                #     "Detected language: %s (Probability: %f)\n\n"
-                #     % (info.language, info.language_probability)
-                # )
-                for segment in segments:
-                    f.write(segment.text)
-
-                # logger(f"Transcription saved to: {text_output_path}")
-
+            for session in get_db_session():
+                if not update_ingested_status(session, video_url, 0):  # 0 means ingested
+                    print("Error while updating status")
+                else:
+                    return True
+        return False
