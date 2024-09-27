@@ -8,45 +8,34 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import ForeignKey, MetaData
-from app.src.config import dbConnection 
+from config import dbConnection
 
 URL = URL.create(
     drivername="postgresql+psycopg2",
-    username="postgres",                   #dbConnection['DB_USER'],
-    password="12345",                   #dbConnection['DB_PASSWORD'],
-    host="localhost",          #dbConnection['DB_HOST'],
-    port=5432,                  #dbConnection['DB_PORT'],
-    database="newschatbot"                   #dbConnection['DB_NAME'],
+    username=dbConnection["DB_USER"],
+    password=dbConnection["DB_PASSWORD"],
+    host=dbConnection["DB_HOST"],
+    port=dbConnection["DB_PORT"],
+    database=dbConnection["DB_NAME"],
 )
 
-ENGINE = create_engine(
-    URL)
-    # , 
-#     connect_args={"options": "-csearch_path={}".format("public")}  #dbConnection['DB_SCHEMA']
-# )
-
+ENGINE = create_engine(URL)
 Session = sessionmaker(autoflush=False, autocommit=False, bind=ENGINE)
 
 
 def get_db_session() -> Generator:
-    base = declarative_base()
-    base.metadata.create_all(ENGINE)
-    #print(URL)
-    """
-    Returns a new SQLAlchemy session for the PostgreSQL database.
-    """
-    # Create a new session
     session = Session()
     try:
-        yield session  # This will be used in FastAPI or similar frameworks
-    except: 
-        print("Error creating session")
+        yield session
+    except Exception as e:
+        session.rollback()
+        print(f"Error: {e}")
     finally:
-        session.close()  # Ensure the session is closed after use
+        session.close()
 
 
 class Base(DeclarativeBase):
-    metadata = MetaData(schema=dbConnection['DB_SCHEMA'])
+    metadata = MetaData(schema=dbConnection["DB_SCHEMA"])
 
 
 class Status(Base):
@@ -94,7 +83,8 @@ def add_ingested(
     db.commit()
     return ingested.id
 
-def update_ingested_status(db: Session, url: str, status: int) -> bool: # type: ignore
+
+def update_ingested_status(db: Session, url: str, status: int) -> None:  # type: ignore
     try:
         ingestedObj = db.query(Ingested).filter_by(url=url).first()
         if ingestedObj:
@@ -102,19 +92,18 @@ def update_ingested_status(db: Session, url: str, status: int) -> bool: # type: 
             db.flush()
             db.refresh(ingestedObj)
             db.commit()
-            return True
     except Exception as e:
-        #raise (f"Error updating status for URL {url}: {e}")
-        return False
+        raise (f"Error updating status for URL {url}: {e}")
 
-def get_title_by_url(session: Session, url: str) -> str: # type: ignore
+
+def get_title_by_url(session: Session, url: str) -> str:  # type: ignore
     try:
         result = session.execute(select(Ingested.title).where(Ingested.url == url))
-        title = result.scalar_one_or_none() 
+        title = result.scalar_one_or_none()
         return title
     except Exception as e:
         raise Exception(f"Error retrieving title for URL {url}: {e}")
-        return None
+
 
 def add_status(db: Session, status: int, description: str) -> int:  # type: ignore
     status = Status(status, description)
@@ -125,6 +114,14 @@ def add_status(db: Session, status: int, description: str) -> int:  # type: igno
     return status.status
 
 
-def video_exists(db: Session, url: str) -> bool: # type: ignore
+def video_exists(db: Session, url: str) -> bool:  # type: ignore
     return db.query(Ingested).filter_by(url=url).first() is not None
 
+def get_publish_date(session: Session, title: str) -> datetime.date:  # type: ignore
+    try:
+        result = session.execute(select(Ingested.uploadDate).where(Ingested.title == title))
+        upload_date = result.scalar_one_or_none()
+        return upload_date
+    except Exception as e:
+        raise Exception(f"Error retrieving title for Title {title}: {e.__str__()}")
+    
