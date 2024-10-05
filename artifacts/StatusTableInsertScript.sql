@@ -4,9 +4,9 @@
 
 **/
 
-
 INSERT INTO status (status, description)
-VALUES 
-(0, 'Ingested'),
-(1, 'Downloaded'),
-(2, 'Deleted');
+VALUES
+(0, 'Ingestion'),
+(1, 'Download'),
+(2, 'Transcription'),
+(3, 'Delete');

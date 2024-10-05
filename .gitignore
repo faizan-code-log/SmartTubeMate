@@ -161,3 +161,6 @@ cython_debug/
 
 
 
+database/
+yt_audios/
+transcriptions/

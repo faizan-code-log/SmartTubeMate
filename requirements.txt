@@ -2,3 +2,15 @@ pytube
 fastapi
 faster-whisper
 sqlalchemy
+psycopg2
+uvicorn
+langchain
+langchain-openai
+langchain-chroma>=0.1.2
+langchain_huggingface
+langchain-community
+langchain-experimental
+langchain-core
+langchain-google-genai
+pydantic
+pydantic-settings
