@@ -1,11 +1,15 @@
 from faster_whisper import WhisperModel
 import logging
 import os
+import json
+from typing import Any, Dict
+from collections.abc import Iterable
 from config import TRANSCRIPT_DIR, AUDIO_DIR
 from modules.configs.database import (
     get_db_session,
     get_title_by_url,
     update_ingested_status,
+    get_publish_date,
 )
 
 logging.basicConfig(
@@ -15,21 +19,48 @@ logging.basicConfig(
 )
 
 
-def transcribe_video(video_url: str) -> str:
+def aggregateSegments(segments: Iterable, file_content: Dict[str, Any], duration: float):
+    buffer = ""
+    start_time = None
 
+    for segment in segments:
+        if start_time is None:
+            start_time = segment.start
+
+        buffer += segment.text
+
+        if len(buffer.split()) >= 200:
+            file_content["content"].append(
+                {"text": buffer.strip(), "start": start_time, "end": segment.end}
+            )
+            buffer = ""
+            start_time = None
+
+    if buffer:
+        file_content["content"].append(
+            {"text": buffer.strip(), "start": start_time, "end": duration}
+        )
+
+
+def transcribe_video(video_url: str) -> str:
+    file_content = {"url": video_url, "content": []}
     model_size = "tiny"
     model = WhisperModel(model_size, device="cpu", compute_type="int8")
 
     for session in get_db_session():
         try:
+            upload_date = get_publish_date(session=session, url=video_url)
             video_title = get_title_by_url(session, url=video_url)
+            file_content["title"] = video_title
+            file_content["upload_date"] = upload_date.strftime("%Y-%m-%d")
         except Exception as e:
             logging.error(
                 f"Exception getting video title from database of video: {video_url}"
             )
             return None
 
-    filename = video_title + ".mp4"
+    video_id = video_url.split("=")[-1]
+    filename = video_id + ".mp4"
     mp4_path = os.path.normpath(os.path.join(AUDIO_DIR, filename))
 
     print(mp4_path)
@@ -38,24 +69,23 @@ def transcribe_video(video_url: str) -> str:
         return None
     print("mp4 path exists")
     text_output_path = os.path.normpath(
-        os.path.join(TRANSCRIPT_DIR, os.path.splitext(filename)[0] + ".txt")
+        os.path.join(TRANSCRIPT_DIR, os.path.splitext(filename)[0] + ".json")
     )
 
     print(text_output_path)
     try:
-        segments, info = model.transcribe(mp4_path, beam_size=5)
+        segments, info = model.transcribe(mp4_path, beam_size=5) 
+        aggregateSegments(segments, file_content, info.duration)
         with open(text_output_path, "w", encoding="utf-8") as f:
-            # f.write(
-            #     "Detected language: %s (Probability: %f)\n\n"
-            #     % (info.language, info.language_probability)
-            # )
-            for segment in segments:
-                f.write(segment.text)
+            json.dump(file_content, f)
+
     except Exception as e:
         print(f"Error while transcripting {filename}")
         logging.error(f"Error on {filename} transcription - Error: {e.__str__()}")
         return None
+
     for session in get_db_session():
         update_ingested_status(session, video_url, 2)
+
     logging.info(f"Transcription of {filename} saved to: {text_output_path}")
     return text_output_path

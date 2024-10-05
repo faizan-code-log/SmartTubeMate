@@ -18,3 +18,8 @@ dbConnection = {
     "DB_SCHEMA": os.getenv("DB_SCHEMA") or "public",
     "DB_USER": os.getenv("DB_USER") or "postgres",
 }
+VECTOR_DB_DIR = os.getenv("VECTOR_DB_DIR") or "./app/database"
+
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
+
+CHANNEL_NAME = os.getenv("CHANNEL_NAME") or "BBCNews"

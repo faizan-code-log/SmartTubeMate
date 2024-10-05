@@ -1,5 +1,6 @@
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import OpenAIEmbeddings
+from modules.configs.APIKeyManager import GenericAPISettings
 from typing import Literal
 from dotenv import load_dotenv
 import os
@@ -28,9 +29,10 @@ class EmbeddingLoader:
                     encode_kwargs={"normalize_embeddings": False},
                 )
             case "openai":
+                settings = GenericAPISettings()
                 self._embeddings = OpenAIEmbeddings(
                     model=self._model_name,
-                    api_key=os.environ.get("OPENAI_API_KEY"),
+                    api_key=settings.get_api_key("openai").get_secret_value(),
                 )
 
     def get_embeddings(self):

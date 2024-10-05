@@ -11,3 +11,6 @@ langchain_huggingface
 langchain-community
 langchain-experimental
 langchain-core
+langchain-google-genai
+pydantic
+pydantic-settings

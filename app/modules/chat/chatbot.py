@@ -1,0 +1,101 @@
+from operator import itemgetter
+from typing import Literal
+from dotenv import load_dotenv
+from langchain.prompts import ChatPromptTemplate
+from langchain.retrievers import ContextualCompressionRetriever
+from langchain.retrievers.document_compressors import EmbeddingsFilter
+from langchain.schema.output_parser import StrOutputParser
+from langchain.retrievers.document_compressors import (
+    DocumentCompressorPipeline,
+    CrossEncoderReranker,
+)
+from langchain_community.document_transformers import EmbeddingsRedundantFilter
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
+
+from modules.models.llm_model import LLMModelManager
+from modules.models.embedding_model import EmbeddingLoader
+from modules.chat.prompt import chat_prompt
+
+from modules.utils import get_splitter, get_vector_store, stringify_searched_docs
+
+load_dotenv(override=True)
+
+
+class Chatbot:
+    def __init__(self, channel_name: str):
+        llm_loader = LLMModelManager()
+        embedding_loader = EmbeddingLoader(model_type="huggingface")
+
+        self.channel_name = channel_name
+        self.llm = llm_loader.get_model()
+        self.embeddings = embedding_loader.get_embeddings()
+        self.splitter = get_splitter("recursive")
+        self.retriever = self.get_retriever(
+            collection_name=channel_name, retriever_type="vector"
+        )
+
+        # self.reordering = LongContextReorder()
+
+        self.prompt = ChatPromptTemplate.from_template(chat_prompt)
+        self.chain = (
+            {
+                "context": itemgetter("context"),
+                "query": itemgetter("query"),
+                "channel": itemgetter("channel"),
+            }
+            | self.prompt
+            | self.llm
+            | StrOutputParser()
+        )
+
+    def get_retriever(
+        self,
+        collection_name: str,
+        k=10,
+        retriever_type: Literal["vector", "compressed"] = "compressed",
+    ):
+        # cross_encoder_model = HuggingFaceCrossEncoder(
+        #     model_name="BAAI/bge-reranker-base"
+        # )
+
+        # reranker = CrossEncoderReranker(model=cross_encoder_model, top_n=5)
+        redundant_filter = EmbeddingsRedundantFilter(embeddings=self.embeddings)
+        relevant_filter = EmbeddingsFilter(
+            embeddings=self.embeddings, similarity_threshold=0.76
+        )
+        pipeline_compressor = DocumentCompressorPipeline(
+            transformers=[self.splitter, redundant_filter, relevant_filter]
+        )
+        vector_store = get_vector_store(collection_name)
+        vector_retriever = vector_store.as_retriever(
+            search_type="mmr", search_kwargs={"k": k}
+        )
+        compression_retriever = ContextualCompressionRetriever(
+            base_compressor=pipeline_compressor,
+            base_retriever=vector_retriever,
+        )
+        match retriever_type:
+            case "vector":
+                return vector_retriever
+            case "compressed":
+                return compression_retriever
+
+    def get_ordered_docs(self, input_query: str):
+        print("Getting docs from retriever")
+        docs = self.retriever.invoke(input=input_query)
+        print("retreived docs from retreiver")
+        docs = self.splitter.transform_documents(docs)
+        # docs = self.reordering.transform_documents(docs)
+        docs_str = stringify_searched_docs(docs)
+        # print(docs_str)
+        return docs_str
+
+    def chat(self, input_query: str) -> str:
+        answer = self.chain.invoke(
+            {
+                "channel": self.channel_name,
+                "query": input_query,
+                "context": self.get_ordered_docs(input_query),
+            }
+        )
+        return answer

@@ -93,7 +93,7 @@ def update_ingested_status(db: Session, url: str, status: int) -> None:  # type:
             db.refresh(ingestedObj)
             db.commit()
     except Exception as e:
-        raise (f"Error updating status for URL {url}: {e}")
+        raise (f"Error updating status for video {url}: {e}")
 
 
 def get_title_by_url(session: Session, url: str) -> str:  # type: ignore
@@ -102,7 +102,7 @@ def get_title_by_url(session: Session, url: str) -> str:  # type: ignore
         title = result.scalar_one_or_none()
         return title
     except Exception as e:
-        raise Exception(f"Error retrieving title for URL {url}: {e}")
+        raise Exception(f"Error retrieving title for video {url}: {e}")
 
 
 def add_status(db: Session, status: int, description: str) -> int:  # type: ignore
@@ -117,11 +117,11 @@ def add_status(db: Session, status: int, description: str) -> int:  # type: igno
 def video_exists(db: Session, url: str) -> bool:  # type: ignore
     return db.query(Ingested).filter_by(url=url).first() is not None
 
-def get_publish_date(session: Session, title: str) -> datetime.date:  # type: ignore
+def get_publish_date(session: Session, url: str) -> datetime.date:  # type: ignore
     try:
-        result = session.execute(select(Ingested.uploadDate).where(Ingested.title == title))
+        result = session.execute(select(Ingested.uploadDate).where(Ingested.url == url))
         upload_date = result.scalar_one_or_none()
         return upload_date
     except Exception as e:
-        raise Exception(f"Error retrieving title for Title {title}: {e.__str__()}")
+        raise Exception(f"Error retrieving upload date for video {url}: {e.__str__()}")
     
