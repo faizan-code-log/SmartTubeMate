@@ -67,7 +67,7 @@ class Ingested(Base):
         self.insertDate = insertDate
         self.status = status
 
-class Channel(Base):
+class YtChannel(Base):
     __tablename__ = "channel"
     channelId: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
     channelName: Mapped[str] = mapped_column(VARCHAR, nullable=False)
@@ -79,7 +79,7 @@ class Channel(Base):
 
 class Chat(Base):
     __tablename__ = "chat"
-    channelId: Mapped[int] = mapped_column(INTEGER, ForeignKey(Channel.channelId), primary_key=True,  nullable=False)
+    channelId: Mapped[int] = mapped_column(INTEGER, ForeignKey(YtChannel.channelId), primary_key=True,  nullable=False)
     chatId: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
     previewText: Mapped[str] = mapped_column(VARCHAR, nullable=False)
 
@@ -174,26 +174,23 @@ def get_publish_date(session: Session, url: str) -> datetime.date:  # type: igno
         raise Exception(f"Error retrieving upload date for video {url}: {e.__str__()}")
 
 def add_new_channel(db: Session, # type: ignore
-                    channel_url: str) -> bool: 
-    
-    channel_obj = Channel(channel_url)
-    print("Channl obj created")
+                    channel_url: str) -> int: 
+    print("URL: " + channel_url)
+    channelObj = Channel(channel_url)
     try:
-        channel_name = {channel_obj.channel_name}
-        print("got channel name")
-        print("\nChannel Name: " + channel_name)
+        channel_name = channelObj.channel_name
     except:
-        print("Error while getting name")
+        print("Error while getting channel name")
+        return 0  #Incorrect URL
 
-    print("\nChannel URL: " + channel_url)
-
-    new_channel = Channel(channel_url, channel_name)
+    yt_channel = YtChannel(channel_url, channel_name)
     try:
-        db.add(new_channel)
+        db.add(yt_channel)
         db.flush()
-        db.refresh(new_channel)
+        db.refresh(yt_channel)
         db.commit()
-        return True
+        return 1
     except Exception as e:
-        print("Error occured while addding a channel: " + e)
-        return False
+        print("Channel already present with the same URL")
+        return 2    #Channel already present
+    

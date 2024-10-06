@@ -74,11 +74,11 @@ async def query(query: str):
 @app.post("/addChannel")
 async def query(channelUrl : str):
     try:
-        print("In addChannel api call")
+        response = 0
         for session in get_db_session():
             response = add_new_channel(session, channelUrl)
-        if(response):
-            print("Success")
+            print(response)
+        if(response==1):
             return JSONResponse(
                 content={
                     "status": "Success",
@@ -86,10 +86,25 @@ async def query(channelUrl : str):
                 },
                 status_code=200,
             )
-        else:
-            raise HTTPException(status_code=500, detail="Failed to add a channel")
+        elif(response==0):
+            return JSONResponse(
+                content={
+                    "status": "Incorrect URL",
+                    "message": "Incorrect URL",
+                },
+                status_code=200,
+            )
+        elif(response==2):
+            return JSONResponse(
+                content={
+                    "status": "Channel already present",
+                    "message": "Channel already present",
+                },
+                status_code=200,
+            )
     except Exception as e:
-        raise HTTPException(status_code=500, detail="Failed to add a channel")
+        print(e)
+        raise HTTPException(status_code=500, detail="Internal Server Error")
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="localhost", port=8000, reload=True)
