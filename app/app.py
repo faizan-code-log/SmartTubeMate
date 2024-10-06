@@ -5,6 +5,8 @@ from fastapi.responses import JSONResponse
 import logging
 from modules.update_channel.pipeline import pipeline
 from modules.chat.chatbot import Chatbot
+from modules.configs.database import add_new_channel, get_db_session
+
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -68,6 +70,26 @@ async def query(query: str):
         print(e)
         return HTTPException(detail=f"error: {str(e)}", status_code=500)
 
+
+@app.post("/addChannel")
+async def query(channelUrl : str):
+    try:
+        print("In addChannel api call")
+        for session in get_db_session():
+            response = add_new_channel(session, channelUrl)
+        if(response):
+            print("Success")
+            return JSONResponse(
+                content={
+                    "status": "Success",
+                    "message": "Channel added",
+                },
+                status_code=200,
+            )
+        else:
+            raise HTTPException(status_code=500, detail="Failed to add a channel")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Failed to add a channel")
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="localhost", port=8000, reload=True)

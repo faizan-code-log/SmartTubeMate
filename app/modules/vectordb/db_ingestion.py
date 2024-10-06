@@ -28,7 +28,7 @@ def load_file(file: str) -> Dict[str, Union[str, List[Dict[str, Union[float, str
     return content
 
 def ingest_file(file: str) -> bool:
-    logging.info(f"Ingestion of video '{file.split(".")[0]}'")
+    #logging.info(f"Ingestion of video '{file.split(".")[0]}'")
     try:
         segments = load_file(file)
         docs: List[Document] = []
@@ -48,9 +48,9 @@ def ingest_file(file: str) -> bool:
         db = get_vector_store(collection_name=CHANNEL_NAME)
         db.add_documents(docs)
 
-        logging.info(f"Added video '{segments["title"]}' in vector database")
+        # logging.info(f"Added video '{segments["title"]}' in vector database")
     except Exception as e:
-        logging.error(f"Error in ingesting video '{segments["title"]}': {e.__str__()}")
+        # logging.error(f"Error in ingesting video '{segments["title"]}': {e.__str__()}")
         return False
 
     return True

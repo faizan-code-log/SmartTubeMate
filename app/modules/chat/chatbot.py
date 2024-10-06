@@ -37,7 +37,7 @@ class Chatbot:
         # self.reordering = LongContextReorder()
 
         self.prompt = ChatPromptTemplate.from_template(chat_prompt)
-        self.chain = (
+        self.chain = (                  # Langchain Expression Language
             {
                 "context": itemgetter("context"),
                 "query": itemgetter("query"),

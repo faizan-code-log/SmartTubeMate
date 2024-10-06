@@ -1,14 +1,15 @@
 import datetime
-from typing import Generator
+from typing import Any, Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import TEXT, INTEGER, DATE
+from sqlalchemy.dialects.postgresql import VARCHAR, TEXT, INTEGER, DATE, SMALLINT
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import ForeignKey, MetaData
 from config import dbConnection
+from pytube import Channel
 
 URL = URL.create(
     drivername="postgresql+psycopg2",
@@ -33,15 +34,15 @@ def get_db_session() -> Generator:
     finally:
         session.close()
 
+### SCHEMA ###
 
 class Base(DeclarativeBase):
     metadata = MetaData(schema=dbConnection["DB_SCHEMA"])
 
-
 class Status(Base):
     __tablename__ = "status"
-    status: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
-    description: Mapped[str] = mapped_column(TEXT, nullable=False)
+    status: Mapped[int] = mapped_column(SMALLINT, primary_key=True, nullable=False)
+    description: Mapped[str] = mapped_column(VARCHAR, nullable=False)
 
     def __init__(self, status, description):
         self.status = status
@@ -51,12 +52,12 @@ class Status(Base):
 class Ingested(Base):
     __tablename__ = "ingested"
     id: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
-    title: Mapped[str] = mapped_column(TEXT, nullable=False)
-    url: Mapped[str] = mapped_column(TEXT, nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+    url: Mapped[str] = mapped_column(VARCHAR, nullable=False, unique=True)
     uploadDate: Mapped[datetime.date] = mapped_column(DATE, nullable=False)
     insertDate: Mapped[datetime.date] = mapped_column(DATE, nullable=False)
     status: Mapped[int] = mapped_column(
-        INTEGER, ForeignKey(Status.status), nullable=False
+        SMALLINT, ForeignKey(Status.status), nullable=False
     )
 
     def __init__(self, title, url, uploadDate, insertDate, status):
@@ -66,6 +67,54 @@ class Ingested(Base):
         self.insertDate = insertDate
         self.status = status
 
+class Channel(Base):
+    __tablename__ = "channel"
+    channelId: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
+    channelName: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+    channelUrl: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+
+    def __init__(self, channelUrl, channelName):
+        self.channelUrl = channelUrl
+        self.channelName = channelName
+
+class Chat(Base):
+    __tablename__ = "chat"
+    channelId: Mapped[int] = mapped_column(INTEGER, ForeignKey(Channel.channelId), primary_key=True,  nullable=False)
+    chatId: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
+    previewText: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+
+    def __init__(self, channelId, channelName, previewText):
+        self.channelId = channelId
+        self.channelName = channelName
+        self.previewText = previewText
+
+class MsgType(Base):
+    __tablename__ = "msgtype"
+    msgtype: Mapped[int] = mapped_column(SMALLINT, primary_key=True, nullable=False)
+    description: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+
+    def __init__(self, msgtype, description):
+        self.msgtype = msgtype
+        self.description = description
+
+class Conversation(Base):
+    __tablename__ = "conversation"
+    channelId: Mapped[int] = mapped_column(INTEGER, ForeignKey(Chat.channelId), primary_key=True,  nullable=False)
+    chatId: Mapped[int] = mapped_column(INTEGER, ForeignKey(Chat.chatId), primary_key=True, nullable=False)
+    # messageSerial: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
+    msgtype: Mapped[int] = mapped_column(SMALLINT, ForeignKey(MsgType.msgtype), nullable=False)
+    messageText: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+
+
+    def __init__(self, channelId, chatId, msgtype, messsageText):
+        self.channelId = channelId
+        self.chatId = chatId
+        # self.messageSerial = messageSerial
+        self.msgtype = msgtype
+        self.messageText = messsageText
+
+
+### DB functions ###
 
 def add_ingested(
     db: Session,  # type: ignore
@@ -82,7 +131,6 @@ def add_ingested(
     db.refresh(ingested)
     db.commit()
     return ingested.id
-
 
 def update_ingested_status(db: Session, url: str, status: int) -> None:  # type: ignore
     try:
@@ -124,4 +172,28 @@ def get_publish_date(session: Session, url: str) -> datetime.date:  # type: igno
         return upload_date
     except Exception as e:
         raise Exception(f"Error retrieving upload date for video {url}: {e.__str__()}")
+
+def add_new_channel(db: Session, # type: ignore
+                    channel_url: str) -> bool: 
     
+    channel_obj = Channel(channel_url)
+    print("Channl obj created")
+    try:
+        channel_name = {channel_obj.channel_name}
+        print("got channel name")
+        print("\nChannel Name: " + channel_name)
+    except:
+        print("Error while getting name")
+
+    print("\nChannel URL: " + channel_url)
+
+    new_channel = Channel(channel_url, channel_name)
+    try:
+        db.add(new_channel)
+        db.flush()
+        db.refresh(new_channel)
+        db.commit()
+        return True
+    except Exception as e:
+        print("Error occured while addding a channel: " + e)
+        return False
