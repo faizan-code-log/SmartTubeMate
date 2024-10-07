@@ -1,0 +1,41 @@
+from typing import Union
+from modules.configs.database import (
+    get_channel_url,
+    get_db_session,
+    get_channel_name,
+    add_message,
+    add_new_chat,
+)
+
+
+def get_channel_collection(channel_id: int) -> str:
+    collection = None
+    for session in get_db_session():
+        collection = get_channel_url(session=session, id=channel_id).split("/")[-1]
+    print(collection + "loaded")
+    return collection
+
+
+def get_channel(channel_id: int) -> str:
+    channel_name = None
+    for session in get_db_session():
+        channel_name = get_channel_name(session, channel_id)
+    return channel_name
+
+
+def add_message_text(channel_id: int, chat_id: int, query: str, msgtype: int) -> int:
+    id = None
+    for session in get_db_session():
+        id = add_message(session, channel_id, chat_id, msgtype, query)
+    return id
+
+
+def add_chat(channel_id: int) -> Union[int, None]:
+    try:
+        id = None
+        for session in get_db_session():
+            id = add_new_chat(session, channel_id)
+        return id
+    except Exception as e:
+        print(f"Error: Unable to add new chat {e.__str__()}")
+        return None

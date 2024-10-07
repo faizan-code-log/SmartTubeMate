@@ -26,24 +26,24 @@ ALTER TABLE
 -----------------------------------------------------------
 
 CREATE TABLE "channel"(
-    "channelId" INTEGER NOT NULL GENERATED ALWAYS AS IDENTITY,
-    "channelUrl" VARCHAR(255) UNIQUE,
-    "channelName" VARCHAR(128)
+    "id" INTEGER NOT NULL GENERATED ALWAYS AS IDENTITY,
+    "url" VARCHAR(255) UNIQUE,
+    "name" VARCHAR(128)
 );
 ALTER TABLE 
-    "channel" ADD PRIMARY KEY("channelId");
+    "channel" ADD PRIMARY KEY("id");
 
 -----------------------------------------------------------
 
 CREATE TABLE "chat"(
     "channelId" INTEGER,
-    "chatId"    INTEGER,
+    "id"    INTEGER,
     "previewText" VARCHAR(64)
 );
 ALTER TABLE
-    "chat" ADD PRIMARY KEY("channelId", "chatId"); 
+    "chat" ADD PRIMARY KEY("channelId", "id"); 
 ALTER TABLE
-    "chat" ADD CONSTRAINT "chat_channel_foreign" FOREIGN KEY("channelId") REFERENCES "channel"("channelId")
+    "chat" ADD CONSTRAINT "chat_channel_foreign" FOREIGN KEY("channelId") REFERENCES "channel"("id")
     MATCH SIMPLE ON DELETE CASCADE ON UPDATE CASCADE;
 
 -----------------------------------------------------------
@@ -60,27 +60,29 @@ ALTER TABLE
 CREATE TABLE "conversation"(
     "channelId" INTEGER,
     "chatId" INTEGER,
-    "messageSerial" INTEGER,
+    "id" INTEGER,
     "msgtype" SMALLINT,
     "messageText" TEXT
 );
 ALTER TABLE 
-    "conversation" ADD PRIMARY KEY("channelId", "chatId", "messageSerial");
+    "conversation" ADD PRIMARY KEY("channelId", "chatId", "id");
 ALTER TABLE 
     "conversation" ADD CONSTRAINT "conversation_chat_foreign" FOREIGN KEY("channelId", "chatId")
-        REFERENCES "chat"("channelId", "chatId")
+        REFERENCES "chat"("channelId", "id")
         MATCH SIMPLE ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE 
     "conversation" ADD CONSTRAINT "conversation_msgtype" FOREIGN KEY("msgtype") REFERENCES "msgtype"("msgtype")
     MATCH SIMPLE ON DELETE CASCADE ON UPDATE CASCADE;
+
+
 
 -- TRIGGER ON CONVERSATION
 CREATE OR REPLACE FUNCTION generate_message_serial()
 RETURNS TRIGGER AS $$
 BEGIN
     -- get max serial
-    NEW.messageSerial := COALESCE(
-        (SELECT MAX(messageSerial) + 1 FROM conversation WHERE channelId = NEW.channelId AND chatId = NEW.chatId),
+    NEW.id := COALESCE(
+        (SELECT MAX(id) + 1 FROM conversation WHERE "channelId" = NEW."channelId" AND "chatId" = NEW."chatId"),
         1
     );
     RETURN NEW;
@@ -91,5 +93,24 @@ CREATE TRIGGER trigger_message_serial
 BEFORE INSERT ON conversation
 FOR EACH ROW
 EXECUTE FUNCTION generate_message_serial();
+
+-----------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION generate_chat_id()
+RETURNS TRIGGER AS $$
+BEGIN
+    -- get max serial
+    NEW.id := COALESCE(
+        (SELECT MAX(id) + 1 FROM chat WHERE "channelId" = NEW."channelId"),
+        1
+    );
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_chat_id
+BEFORE INSERT ON chat
+FOR EACH ROW
+EXECUTE FUNCTION generate_chat_id();
 
 -----------------------------------------------------------

@@ -15,29 +15,30 @@ from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 from modules.models.llm_model import LLMModelManager
 from modules.models.embedding_model import EmbeddingLoader
 from modules.chat.prompt import chat_prompt
-
+from modules.configs.database import get_channel_url, get_db_session, get_channel_name
 from modules.utils import get_splitter, get_vector_store, stringify_searched_docs
+from modules.chat.utils import get_channel, get_channel_collection
 
 load_dotenv(override=True)
 
-
 class Chatbot:
-    def __init__(self, channel_name: str):
+    def __init__(self, channel_id: int):
         llm_loader = LLMModelManager()
         embedding_loader = EmbeddingLoader(model_type="huggingface")
 
-        self.channel_name = channel_name
+        self.channel_name = get_channel(channel_id)
         self.llm = llm_loader.get_model()
         self.embeddings = embedding_loader.get_embeddings()
         self.splitter = get_splitter("recursive")
+        collection = get_channel_collection(channel_id)
         self.retriever = self.get_retriever(
-            collection_name=channel_name, retriever_type="vector"
+            collection_name=collection, retriever_type="vector"
         )
 
         # self.reordering = LongContextReorder()
 
         self.prompt = ChatPromptTemplate.from_template(chat_prompt)
-        self.chain = (                  # Langchain Expression Language
+        self.chain = (  # Langchain Expression Language
             {
                 "context": itemgetter("context"),
                 "query": itemgetter("query"),

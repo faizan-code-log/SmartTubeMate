@@ -1,11 +1,16 @@
 import uvicorn
-from typing import Literal
+import logging
+from typing import Literal, Tuple
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-import logging
 from modules.update_channel.pipeline import pipeline
 from modules.chat.chatbot import Chatbot
-from modules.configs.database import add_new_channel, get_db_session
+from modules.chat.utils import add_message_text, add_chat
+from modules.update_channel.yt_channel import (
+    add_channel,
+    get_all_channels,
+    get_all_chats,
+)
 
 
 logging.basicConfig(level=logging.INFO)
@@ -24,10 +29,10 @@ async def root():
     return {"message": "API is running"}
 
 
-@app.get("/update_channel/")
-async def update_channel():
+@app.get("/channels/{channel_id}/update_channel")
+async def update_channel(channel_id: int):
     try:
-        status = pipeline()
+        status = pipeline(channel_id)
         if status is None:
             return JSONResponse(
                 content={
@@ -51,60 +56,126 @@ async def update_channel():
 
 
 @app.post("/load_channel")
-async def query(channel: Literal["BBCNews"] = "BBCNews"):
+async def loadChannel(channel_id: int):
     try:
         global chatbot
-        chatbot = Chatbot(channel)
-        return JSONResponse(content={"status": "Success"}, status_code=200)
+        chatbot = Chatbot(channel_id)
+        return JSONResponse(content={"status": "success"}, status_code=200)
     except Exception as e:
         print(e)
         return HTTPException(detail=f"error: {str(e)}", status_code=500)
 
 
-@app.post("/chat")
-async def query(query: str):
+@app.post("/channels/{channel_id}/chats/{chat_id}/query")
+async def chat(query: str, channel_id: int, chat_id: int):
     try:
+        add_message_text(channel_id, chat_id, query, 1)
         answer = chatbot.chat(input_query=query)
+        add_message_text(channel_id, chat_id, answer, 2)
         return JSONResponse(content={"response": answer}, status_code=200)
     except Exception as e:
         print(e)
         return HTTPException(detail=f"error: {str(e)}", status_code=500)
 
 
-@app.post("/addChannel")
-async def query(channelUrl : str):
+@app.post("/add_channel")
+async def addChannel(channel_url: str):
     try:
-        response = 0
-        for session in get_db_session():
-            response = add_new_channel(session, channelUrl)
-            print(response)
-        if(response==1):
+        response = add_channel(channel_url)
+        if type(response) is tuple:
+            if len(response) > 0:
+                return JSONResponse(
+                    content={
+                        "status": "success",
+                        "message": "Channel added successfully",
+                        "Channel": {
+                            "id": response[0],
+                            "channel_name": response[1],
+                            "channel_url": channel_url,
+                        },
+                    },
+                    status_code=200,
+                )
+            else:
+                return JSONResponse(
+                    content={
+                        "status": "success",
+                        "message": "Channel already present",
+                    },
+                    status_code=200,
+                )
+        else:
             return JSONResponse(
                 content={
-                    "status": "Success",
-                    "message": "Channel added",
+                    "status": "error",
+                    "message": "Incorrect channel URL",
+                },
+                status_code=404,
+            )
+
+    except Exception as e:
+        print(e)
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+
+@app.get("/load_channels")
+async def listChannels():
+    try:
+        channels = get_all_channels()
+        return JSONResponse(
+            content={
+                "status": "success",
+                "Channels": channels,
+            },
+            status_code=200,
+        )
+    except Exception as e:
+        print(e)
+        return HTTPException(detail=f"Internal Server Error: {str(e)}", status_code=500)
+
+
+@app.get("/channels/{channel_id}/chats")
+async def listChats(channel_id: int):
+    try:
+        chats = get_all_chats(channel_id)
+        return JSONResponse(
+            content={
+                "status": "success",
+                "Channels": chats,
+            },
+            status_code=200,
+        )
+    except Exception as e:
+        print(e)
+        return HTTPException(detail=f"Internal Server Error: {str(e)}", status_code=500)
+
+
+@app.post("/channels/{channel_id}/add_chat")
+async def addChat(channel_id: int):
+    try:    
+        id = add_chat(channel_id)
+        if id:
+            return JSONResponse(
+                content={
+                    "status": "success",
+                    "message": "New Chat Created Successfully",
+                    "channel_id": channel_id,
+                    "chat_id": id,
                 },
                 status_code=200,
             )
-        elif(response==0):
+        else:
             return JSONResponse(
                 content={
-                    "status": "Incorrect URL",
-                    "message": "Incorrect URL",
+                    "status": "error",
+                    "message": "Unable to add new chat",
                 },
-                status_code=200,
-            )
-        elif(response==2):
-            return JSONResponse(
-                content={
-                    "status": "Channel already present",
-                    "message": "Channel already present",
-                },
-                status_code=200,
+                status_code=404,
             )
     except Exception as e:
         print(e)
         raise HTTPException(status_code=500, detail="Internal Server Error")
+
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="localhost", port=8000, reload=True)

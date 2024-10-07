@@ -1,5 +1,5 @@
 import datetime
-from typing import Any, Generator
+from typing import Any, Generator, List, Dict
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select
@@ -9,7 +9,6 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import ForeignKey, MetaData
 from config import dbConnection
-from pytube import Channel
 
 URL = URL.create(
     drivername="postgresql+psycopg2",
@@ -34,10 +33,13 @@ def get_db_session() -> Generator:
     finally:
         session.close()
 
+
 ### SCHEMA ###
+
 
 class Base(DeclarativeBase):
     metadata = MetaData(schema=dbConnection["DB_SCHEMA"])
+
 
 class Status(Base):
     __tablename__ = "status"
@@ -67,26 +69,32 @@ class Ingested(Base):
         self.insertDate = insertDate
         self.status = status
 
+
 class YtChannel(Base):
     __tablename__ = "channel"
-    channelId: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
-    channelName: Mapped[str] = mapped_column(VARCHAR, nullable=False)
-    channelUrl: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+    id: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
+    name: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+    url: Mapped[str] = mapped_column(VARCHAR, nullable=False)
 
     def __init__(self, channelUrl, channelName):
-        self.channelUrl = channelUrl
-        self.channelName = channelName
+        self.url = channelUrl
+        self.name = channelName
+
 
 class Chat(Base):
     __tablename__ = "chat"
-    channelId: Mapped[int] = mapped_column(INTEGER, ForeignKey(YtChannel.channelId), primary_key=True,  nullable=False)
-    chatId: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
+    channelId: Mapped[int] = mapped_column(
+        INTEGER, ForeignKey(YtChannel.id), primary_key=True, nullable=False
+    )
+    id: Mapped[int] = mapped_column(
+        INTEGER, primary_key=True, nullable=False, autoincrement=True
+    )
     previewText: Mapped[str] = mapped_column(VARCHAR, nullable=False)
 
-    def __init__(self, channelId, channelName, previewText):
+    def __init__(self, channelId, previewText):
         self.channelId = channelId
-        self.channelName = channelName
         self.previewText = previewText
+
 
 class MsgType(Base):
     __tablename__ = "msgtype"
@@ -97,24 +105,32 @@ class MsgType(Base):
         self.msgtype = msgtype
         self.description = description
 
+
 class Conversation(Base):
     __tablename__ = "conversation"
-    channelId: Mapped[int] = mapped_column(INTEGER, ForeignKey(Chat.channelId), primary_key=True,  nullable=False)
-    chatId: Mapped[int] = mapped_column(INTEGER, ForeignKey(Chat.chatId), primary_key=True, nullable=False)
-    # messageSerial: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
-    msgtype: Mapped[int] = mapped_column(SMALLINT, ForeignKey(MsgType.msgtype), nullable=False)
-    messageText: Mapped[str] = mapped_column(VARCHAR, nullable=False)
-
+    channelId: Mapped[int] = mapped_column(
+        INTEGER, ForeignKey(Chat.channelId), primary_key=True, nullable=False
+    )
+    chatId: Mapped[int] = mapped_column(
+        INTEGER, ForeignKey(Chat.id), primary_key=True, nullable=False
+    )
+    id: Mapped[int] = mapped_column(
+        INTEGER, primary_key=True, nullable=False, autoincrement=True
+    )
+    msgtype: Mapped[int] = mapped_column(
+        SMALLINT, ForeignKey(MsgType.msgtype), nullable=False
+    )
+    messageText: Mapped[str] = mapped_column(TEXT, nullable=False)
 
     def __init__(self, channelId, chatId, msgtype, messsageText):
         self.channelId = channelId
         self.chatId = chatId
-        # self.messageSerial = messageSerial
         self.msgtype = msgtype
         self.messageText = messsageText
 
 
 ### DB functions ###
+
 
 def add_ingested(
     db: Session,  # type: ignore
@@ -131,6 +147,50 @@ def add_ingested(
     db.refresh(ingested)
     db.commit()
     return ingested.id
+
+
+def add_message(
+    db: Session,  # type: ignore
+    channel_id: int,
+    chat_id: int,
+    msgtype: int,
+    messageText: str,
+) -> int:
+    try:
+        message = Conversation(channel_id, chat_id, msgtype, messageText)
+        db.add(message)
+        db.flush()
+        db.refresh(message)
+        db.commit()
+        return message.id
+    except Exception as e:
+        db.rollback()
+        raise Exception(str(e))
+
+
+def add_new_channel(db: Session, url: str, channel_name: str) -> int:  # type: ignore
+    yt_channel = YtChannel(url, channel_name)
+    print(url)
+    print(channel_name)
+    try:
+        db.add(yt_channel)
+        db.flush()
+        db.refresh(yt_channel)
+        db.commit()
+        return yt_channel.id
+    except Exception as e:
+        print("Channel already present with the same URL" + e.__str__())
+        return None
+
+
+def add_new_chat(db: Session, channel_id: int) -> int:  # type: ignore
+    yt_chat = Chat(channel_id, "New Chat")
+    db.add(yt_chat)
+    db.flush()
+    db.refresh(yt_chat)
+    db.commit()
+    return yt_chat.id
+
 
 def update_ingested_status(db: Session, url: str, status: int) -> None:  # type: ignore
     try:
@@ -153,17 +213,9 @@ def get_title_by_url(session: Session, url: str) -> str:  # type: ignore
         raise Exception(f"Error retrieving title for video {url}: {e}")
 
 
-def add_status(db: Session, status: int, description: str) -> int:  # type: ignore
-    status = Status(status, description)
-    db.add(status)
-    db.flush()
-    db.refresh(status)
-    db.commit()
-    return status.status
-
-
 def video_exists(db: Session, url: str) -> bool:  # type: ignore
     return db.query(Ingested).filter_by(url=url).first() is not None
+
 
 def get_publish_date(session: Session, url: str) -> datetime.date:  # type: ignore
     try:
@@ -173,24 +225,35 @@ def get_publish_date(session: Session, url: str) -> datetime.date:  # type: igno
     except Exception as e:
         raise Exception(f"Error retrieving upload date for video {url}: {e.__str__()}")
 
-def add_new_channel(db: Session, # type: ignore
-                    channel_url: str) -> int: 
-    print("URL: " + channel_url)
-    channelObj = Channel(channel_url)
-    try:
-        channel_name = channelObj.channel_name
-    except:
-        print("Error while getting channel name")
-        return 0  #Incorrect URL
 
-    yt_channel = YtChannel(channel_url, channel_name)
+def get_channels(session: Session) -> List[Dict]:  # type: ignore
+    result = session.query(YtChannel.__table__.columns).all()
+    channels = [{"id": row[0], "channel_name": row[1]} for row in result]
+    return channels
+
+
+def get_chats(session: Session, channel_id: int) -> List[Dict]:  # type: ignore
+    result = session.execute(
+        select(Chat.__table__.columns).where(Chat.channelId == channel_id)
+    )
+    channels = [{"id": row[1], "previewText": row[2]} for row in result]
+    return channels
+
+
+def get_channel_url(session: Session, id: int) -> str:  # type: ignore
     try:
-        db.add(yt_channel)
-        db.flush()
-        db.refresh(yt_channel)
-        db.commit()
-        return 1
+        result = session.execute(select(YtChannel.url).where(YtChannel.id == id))
+        url = result.scalar_one_or_none()
+        print(url)
+        return url
     except Exception as e:
-        print("Channel already present with the same URL")
-        return 2    #Channel already present
-    
+        raise Exception(f"Error retrieving channel url: {e}")
+
+
+def get_channel_name(session: Session, id: int) -> str:  # type: ignore
+    try:
+        result = session.execute(select(YtChannel.name).where(YtChannel.id == id))
+        name = result.scalar_one_or_none()
+        return name
+    except Exception as e:
+        raise Exception(f"Error retrieving channel name: {e}")
