@@ -11,6 +11,8 @@ from modules.update_channel.yt_channel import (
     get_all_channels,
     get_all_chats,
 )
+from fastapi.middleware.cors import CORSMiddleware
+
 
 
 logging.basicConfig(level=logging.INFO)
@@ -19,6 +21,13 @@ logger = logging.getLogger(__name__)
 logging.getLogger("watchfiles.main").setLevel(logging.ERROR)
 
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Or specify the origin where your frontend is hosted
+    allow_credentials=True,
+    allow_methods=["*"],  # Allow all methods like POST, GET, etc.
+    allow_headers=["*"],  # Allow all headers
+)
 
 YOUTUBE_CHANNEL_LINK = "https://www.youtube.com/c/BBCNews/videos"
 chatbot: Chatbot = None
@@ -80,10 +89,12 @@ async def chat(query: str, channel_id: int, chat_id: int):
 
 @app.post("/add_channel")
 async def addChannel(channel_url: str):
+    print("URL got: " + channel_url)
     try:
         response = add_channel(channel_url)
         if type(response) is tuple:
             if len(response) > 0:
+                print("channel added")
                 return JSONResponse(
                     content={
                         "status": "success",
@@ -97,6 +108,7 @@ async def addChannel(channel_url: str):
                     status_code=200,
                 )
             else:
+                print("channel already added")
                 return JSONResponse(
                     content={
                         "status": "success",
@@ -105,6 +117,7 @@ async def addChannel(channel_url: str):
                     status_code=200,
                 )
         else:
+            print("incorrect URL")
             return JSONResponse(
                 content={
                     "status": "error",
@@ -115,6 +128,7 @@ async def addChannel(channel_url: str):
 
     except Exception as e:
         print(e)
+        print("Error")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
