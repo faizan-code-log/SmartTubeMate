@@ -88,10 +88,15 @@ class Chatbot:
         docs = self.splitter.transform_documents(docs)
         # docs = self.reordering.transform_documents(docs)
         docs_str = stringify_searched_docs(docs)
-        # print(docs_str)
+        print("Returned docs")
+        print(docs_str)
         return docs_str
 
     def chat(self, input_query: str) -> str:
+        print("Input to LLM: ")
+        print(self.channel_name)
+        print(input_query)
+        # print(self.get_ordered_docs(input_query))
         answer = self.chain.invoke(
             {
                 "channel": self.channel_name,

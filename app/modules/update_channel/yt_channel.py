@@ -5,6 +5,7 @@ from modules.configs.database import (
     get_db_session,
     get_channels,
     get_chats,
+    get_a_conversation,
 )
 
 
@@ -54,3 +55,12 @@ def get_all_chats(channel_id: str):
         return result
     except Exception as e:
         raise Exception(f"Unable to load chats: {e.__str__()}")
+
+def get_conversation(channel_id: int, chat_id: int):
+    try:
+        result = None
+        for session in get_db_session():
+            result = get_a_conversation(session, channel_id, chat_id)
+        return result
+    except Exception as e:
+        raise Exception(f"Unable to get conversation: {e.__str__()}")
