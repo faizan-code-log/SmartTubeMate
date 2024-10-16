@@ -5,15 +5,15 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from modules.update_channel.pipeline import pipeline
 from modules.chat.chatbot import Chatbot
-from modules.chat.utils import add_message_text, add_chat
+from modules.chat.utils import add_message_text, add_chat, update_chat_label_display
 from modules.update_channel.yt_channel import (
     add_channel,
     get_all_channels,
     get_all_chats,
-    get_conversation
+    get_conversation,
 )
+from utils import get_llm_response
 from fastapi.middleware.cors import CORSMiddleware
-
 
 
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +37,7 @@ chatbot: Chatbot = None
 @app.get("/")
 async def root():
     return {"message": "API is running"}
+
 
 @app.post("/add_channel")
 async def addChannel(channel_url: str):
@@ -82,6 +83,7 @@ async def addChannel(channel_url: str):
         print("Error")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
+
 @app.get("/load_channels")
 async def listChannels():
     try:
@@ -96,6 +98,7 @@ async def listChannels():
     except Exception as e:
         print(e)
         return HTTPException(detail=f"Internal Server Error: {str(e)}", status_code=500)
+
 
 @app.get("/channels/{channel_id}/update_channel")
 async def update_channel(channel_id: int):
@@ -122,6 +125,7 @@ async def update_channel(channel_id: int):
     except Exception as e:
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
+
 @app.post("/load_channel")
 async def loadChannel(channel_id: int):
     try:
@@ -131,6 +135,7 @@ async def loadChannel(channel_id: int):
     except Exception as e:
         print(e)
         return HTTPException(detail="Failed to load channel", status_code=500)
+
 
 @app.get("/channels/{channel_id}/chats")
 async def listChats(channel_id: int):
@@ -147,9 +152,10 @@ async def listChats(channel_id: int):
         print(e)
         return HTTPException(detail=f"Internal Server Error: {str(e)}", status_code=500)
 
+
 @app.post("/channels/{channel_id}/add_chat")
 async def addChat(channel_id: int):
-    try:    
+    try:
         id = add_chat(channel_id)
         if id:
             return JSONResponse(
@@ -173,6 +179,7 @@ async def addChat(channel_id: int):
         print(e)
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
+
 @app.get("/channel/{channel_id}/chat/{chat_id}")
 async def getConversation(channel_id: int, chat_id: int):
     try:
@@ -188,19 +195,23 @@ async def getConversation(channel_id: int, chat_id: int):
         print(e)
         return HTTPException(detail=f"Internal Server Error: {str(e)}", status_code=500)
 
+
 @app.post("/channels/{channel_id}/chats/{chat_id}/query")
 async def chat(query: str, channel_id: int, chat_id: int):
     try:
+        messages = get_conversation(channel_id, chat_id)
         add_message_text(channel_id, chat_id, query, 1)
-        # print("here 1")
         answer = chatbot.chat(input_query=query)
-        # print("here 2")
         add_message_text(channel_id, chat_id, answer, 2)
-        # print("here 3")
+        if messages is None or messages == [] or messages == [None]:
+            label = get_llm_response(query)
+            update_chat_label_display(channel_id, chat_id, label)
+
         return JSONResponse(content={"response": answer}, status_code=200)
     except Exception as e:
         print(e)
         return HTTPException(detail=f"error: {str(e)}", status_code=500)
+
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="localhost", port=8000, reload=True)

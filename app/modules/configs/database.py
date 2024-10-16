@@ -204,6 +204,18 @@ def update_ingested_status(db: Session, url: str, status: int) -> None:  # type:
         raise (f"Error updating status for video {url}: {e}")
 
 
+def update_chat_label(db: Session, channel_id: int, chat_id: int, label: str) -> None:  # type: ignore
+    try:
+        chatObj = db.query(Chat).filter_by(channelId=channel_id, id=chat_id).first()
+        if chatObj:
+            chatObj.previewText = label
+            db.flush()
+            db.refresh(chatObj)
+            db.commit()
+    except Exception as e:
+        raise (f"Error updating label for chat {chat_id} of channel {channel_id}: {e}")
+
+
 def get_title_by_url(session: Session, url: str) -> str:  # type: ignore
     try:
         result = session.execute(select(Ingested.title).where(Ingested.url == url))
@@ -239,14 +251,18 @@ def get_chats(session: Session, channel_id: int) -> List[Dict]:  # type: ignore
     channels = [{"id": row[1], "previewText": row[2]} for row in result]
     return channels
 
-def get_a_conversation(session: Session, channel_id: int, chat_id: int): # type: ignore
+
+def get_a_conversation(session: Session, channel_id: int, chat_id: int):  # type: ignore
     result = session.execute(
         select(Conversation.__table__.columns).where(
             (Conversation.channelId == channel_id) & (Conversation.chatId == chat_id)
         )
     )
-    conversation = [{"id": row[2], "msgtype": row[3], "messageText": row[4]} for row in result]
+    conversation = [
+        {"id": row[2], "msgtype": row[3], "messageText": row[4]} for row in result
+    ]
     return conversation
+
 
 def get_channel_url(session: Session, id: int) -> str:  # type: ignore
     try:
@@ -259,6 +275,15 @@ def get_channel_url(session: Session, id: int) -> str:  # type: ignore
 
 
 def get_channel_name(session: Session, id: int) -> str:  # type: ignore
+    try:
+        result = session.execute(select(YtChannel.name).where(YtChannel.id == id))
+        name = result.scalar_one_or_none()
+        return name
+    except Exception as e:
+        raise Exception(f"Error retrieving channel name: {e}")
+
+
+def get_messages(session: Session, id: int) -> str:  # type: ignore
     try:
         result = session.execute(select(YtChannel.name).where(YtChannel.id == id))
         name = result.scalar_one_or_none()

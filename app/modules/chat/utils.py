@@ -5,6 +5,7 @@ from modules.configs.database import (
     get_channel_name,
     add_message,
     add_new_chat,
+    update_chat_label
 )
 
 
@@ -39,3 +40,10 @@ def add_chat(channel_id: int) -> Union[int, None]:
     except Exception as e:
         print(f"Error: Unable to add new chat {e.__str__()}")
         return None
+    
+def update_chat_label_display(channel_id: int, chat_id: int, label: str) -> None:
+    try:
+        for session in get_db_session():
+            update_chat_label(session, channel_id, chat_id, label[:20])
+    except Exception as e:
+        print(f"Error: Unable to update chat label {e.__str__()}")
