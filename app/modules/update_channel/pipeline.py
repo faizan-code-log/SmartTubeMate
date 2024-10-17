@@ -2,7 +2,11 @@ from typing import Union
 from modules.update_channel.yt_audio import get_audios
 from modules.update_channel.yt_transcription import transcribe_video
 from modules.vectordb.db_ingestion import ingest_file
-from modules.configs.database import get_db_session, update_ingested_status, get_channel_url
+from modules.configs.database import (
+    get_db_session,
+    update_ingested_status,
+    get_channel_url,
+)
 
 # YOUTUBE_CHANNEL_LINK = "https://www.youtube.com/c/BBCNews/videos"
 
@@ -16,7 +20,7 @@ def pipeline(channel_id: int) -> Union[bool, None]:
         try:
             path = transcribe_video(url)
             if path is not None:
-                if ingest_file(path, channel_url):
+                if ingest_file(path, channel_url, url):
                     for session in get_db_session():
                         update_ingested_status(session, url, 0)
                 else:

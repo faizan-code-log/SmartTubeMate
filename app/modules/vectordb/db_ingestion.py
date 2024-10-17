@@ -27,8 +27,9 @@ def load_file(file: str) -> Dict[str, Union[str, List[Dict[str, Union[float, str
         content = json.load(f)
     return content
 
-def ingest_file(file: str, channel_url: str) -> bool:
-    #logging.info(f"Ingestion of video '{file.split(".")[0]}'")
+
+def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
+    # logging.info(f"Ingestion of video '{file.split(".")[0]}'")
     try:
         segments = load_file(file)
         docs: List[Document] = []
@@ -39,8 +40,9 @@ def ingest_file(file: str, channel_url: str) -> bool:
                     "start": segment["start"],
                     "end": segment["end"],
                     "title": segments["title"],
-                    "upload_date": segments["upload_date"]
-                }
+                    "upload_date": segments["upload_date"],
+                    "video_url": video_url,
+                },
             )
             docs.append(doc)
 

@@ -201,17 +201,19 @@ async def chat(query: str, channel_id: int, chat_id: int):
     try:
         messages = get_conversation(channel_id, chat_id)
         add_message_text(channel_id, chat_id, query, 1)
-        answer = chatbot.chat(input_query=query)
+        answer, docs_metadata = chatbot.chat(input_query=query)
         add_message_text(channel_id, chat_id, answer, 2)
         if messages is None or messages == [] or messages == [None]:
             label = get_llm_response(query)
             update_chat_label_display(channel_id, chat_id, label)
 
-        return JSONResponse(content={"response": answer}, status_code=200)
+        return JSONResponse(
+            content={"response": answer, "metadata": docs_metadata}, status_code=200
+        )
     except Exception as e:
         print(e)
         return HTTPException(detail=f"error: {str(e)}", status_code=500)
 
 
 if __name__ == "__main__":
-    uvicorn.run("app:app", host="localhost", port=8000, reload=True)
+    uvicorn.run("app:app", host="localhost", port=8000, reload=False)

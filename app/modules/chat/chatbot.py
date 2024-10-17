@@ -1,6 +1,7 @@
 from operator import itemgetter
-from typing import Literal
+from typing import Literal, Tuple, List, Dict
 from dotenv import load_dotenv
+from langchain_core.documents import Document
 from langchain.prompts import ChatPromptTemplate
 from langchain.retrievers import ContextualCompressionRetriever
 from langchain.retrievers.document_compressors import EmbeddingsFilter
@@ -20,6 +21,7 @@ from modules.utils import get_splitter, get_vector_store, stringify_searched_doc
 from modules.chat.utils import get_channel, get_channel_collection
 
 load_dotenv(override=True)
+
 
 class Chatbot:
     def __init__(self, channel_id: int):
@@ -87,21 +89,21 @@ class Chatbot:
         print("retreived docs from retreiver")
         docs = self.splitter.transform_documents(docs)
         # docs = self.reordering.transform_documents(docs)
-        docs_str = stringify_searched_docs(docs)
+        # docs_str = stringify_searched_docs(docs)
         print("Returned docs")
-        print(docs_str)
-        return docs_str
+        # print(docs_str)
+        return docs
 
-    def chat(self, input_query: str) -> str:
-        print("Input to LLM: ")
-        print(self.channel_name)
-        print(input_query)
-        # print(self.get_ordered_docs(input_query))
+    def chat(self, input_query: str) -> Tuple[str, List[Dict]]:
+        docs = self.get_ordered_docs(input_query)
+        docs_str = stringify_searched_docs(docs)
+
         answer = self.chain.invoke(
             {
                 "channel": self.channel_name,
                 "query": input_query,
-                "context": self.get_ordered_docs(input_query),
+                "context": docs_str,
             }
         )
-        return answer
+        docs_metadata = [doc.metadata for doc in docs]
+        return (answer, docs_metadata)
