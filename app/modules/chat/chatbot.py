@@ -94,16 +94,24 @@ class Chatbot:
         # print(docs_str)
         return docs
 
-    def chat(self, input_query: str) -> Tuple[str, List[Dict]]:
-        docs = self.get_ordered_docs(input_query)
-        docs_str = stringify_searched_docs(docs)
+    # def chat(self, input_query: str) -> Tuple[str, List[Dict]]:
+    #     docs = self.get_ordered_docs(input_query)
+    #     docs_str = stringify_searched_docs(docs)
 
-        answer = self.chain.invoke(
-            {
-                "channel": self.channel_name,
-                "query": input_query,
-                "context": docs_str,
-            }
-        )
-        docs_metadata = [doc.metadata for doc in docs]
-        return (answer, docs_metadata)
+    #     answer = self.chain.invoke(
+    #         {
+    #             "channel": self.channel_name,
+    #             "query": input_query,
+    #             "context": docs_str,
+    #         },
+    #     )
+    #     async for chunk in self.chain.astream(
+    #         {
+    #             "channel": self.channel_name,
+    #             "query": input_query,
+    #             "context": docs_str,
+    #         }
+    #     ):
+    #         print(chunk, end="|", flush=True)
+    #     docs_metadata = [doc.metadata for doc in docs]
+    #     return (answer, docs_metadata)

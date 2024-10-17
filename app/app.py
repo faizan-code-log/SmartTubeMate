@@ -12,8 +12,10 @@ from modules.update_channel.yt_channel import (
     get_all_chats,
     get_conversation,
 )
+from modules.utils import stringify_searched_docs
 from utils import get_llm_response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi import WebSocket, WebSocketDisconnect
 
 
 logging.basicConfig(level=logging.INFO)
@@ -34,9 +36,9 @@ YOUTUBE_CHANNEL_LINK = "https://www.youtube.com/c/BBCNews/videos"
 chatbot: Chatbot = None
 
 
-@app.get("/")
-async def root():
-    return {"message": "API is running"}
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy"}
 
 
 @app.post("/add_channel")
@@ -196,23 +198,66 @@ async def getConversation(channel_id: int, chat_id: int):
         return HTTPException(detail=f"Internal Server Error: {str(e)}", status_code=500)
 
 
-@app.post("/channels/{channel_id}/chats/{chat_id}/query")
-async def chat(query: str, channel_id: int, chat_id: int):
-    try:
-        messages = get_conversation(channel_id, chat_id)
-        add_message_text(channel_id, chat_id, query, 1)
-        answer, docs_metadata = chatbot.chat(input_query=query)
-        add_message_text(channel_id, chat_id, answer, 2)
-        if messages is None or messages == [] or messages == [None]:
-            label = get_llm_response(query)
-            update_chat_label_display(channel_id, chat_id, label)
+# @app.post("/channels/{channel_id}/chats/{chat_id}/query")
+# async def chat(query: str, channel_id: int, chat_id: int):
+#     try:
+#         messages = get_conversation(channel_id, chat_id)
+#         add_message_text(channel_id, chat_id, query, 1)
+#         answer, docs_metadata = chatbot.chat(input_query=query)
+#         add_message_text(channel_id, chat_id, answer, 2)
+#         if messages is None or messages == [] or messages == [None]:
+#             label = get_llm_response(query)
+#             update_chat_label_display(channel_id, chat_id, label)
 
-        return JSONResponse(
-            content={"response": answer, "metadata": docs_metadata}, status_code=200
-        )
-    except Exception as e:
-        print(e)
-        return HTTPException(detail=f"error: {str(e)}", status_code=500)
+#         return JSONResponse(
+#             content={"response": answer, "metadata": docs_metadata}, status_code=200
+#         )
+#     except Exception as e:
+#         print(e)
+#         return HTTPException(detail=f"error: {str(e)}", status_code=500)
+
+
+@app.websocket("/ws/chat/{channel_id}/{chat_id}")
+async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int):
+    await websocket.accept()
+
+    try:
+        while True:
+            data = await websocket.receive_text()
+            query = data  # Assuming the client sends just the query text
+            # chatbot = Chatbot(channel_id)  # Assuming you load chatbot with channel_id
+
+            # Start generating the response in chunks
+            docs = chatbot.get_ordered_docs(query)
+            docs_str = stringify_searched_docs(docs)
+            docs_metadata = [doc.metadata for doc in docs]
+
+            # Send documents metadata first as JSON to the WebSocket client
+            await websocket.send_json(
+                {
+                    "status": "success",
+                    "metadata": docs_metadata,
+                }
+            )
+            # Start sending the streaming response to the client
+            async for chunk in chatbot.chain.astream(
+                {
+                    "channel": chatbot.channel_name,
+                    "query": query,
+                    "context": docs_str,
+                }
+            ):
+                for char in chunk:
+                    # Send each chunk to the WebSocket client
+                    await websocket.send_text(char)
+
+            # After all chunks are sent, close the conversation
+            await websocket.send_text("[End of Response]")
+            await websocket.close()
+
+    except WebSocketDisconnect:
+        print(f"Client disconnected from {channel_id}/{chat_id}")
+        logger.info(f"Client disconnected from {channel_id}/{chat_id}")
 
 
 if __name__ == "__main__":
