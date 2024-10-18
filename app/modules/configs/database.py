@@ -256,10 +256,10 @@ def get_a_conversation(session: Session, channel_id: int, chat_id: int):  # type
     result = session.execute(
         select(Conversation.__table__.columns).where(
             (Conversation.channelId == channel_id) & (Conversation.chatId == chat_id)
-        )
+        ).order_by(Conversation.id.asc())
     )
     conversation = [
-        {"id": row[2], "msgtype": row[3], "messageText": row[4]} for row in result
+        {"id": row[2], "msgType": row[3], "msgText": row[4]} for row in result
     ]
     return conversation
 

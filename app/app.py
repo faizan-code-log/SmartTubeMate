@@ -219,14 +219,17 @@ async def getConversation(channel_id: int, chat_id: int):
 
 @app.websocket("/ws/chat/{channel_id}/{chat_id}")
 async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int):
-    await websocket.accept()
 
     try:
+        await websocket.accept()
         while True:
             data = await websocket.receive_text()
+            print("got data")
             query = data  # Assuming the client sends just the query text
+            add_message_text(channel_id, chat_id, query, 1)
             # chatbot = Chatbot(channel_id)  # Assuming you load chatbot with channel_id
 
+            answer = ""
             # Start generating the response in chunks
             docs = chatbot.get_ordered_docs(query)
             docs_str = stringify_searched_docs(docs)
@@ -249,10 +252,12 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
             ):
                 for char in chunk:
                     # Send each chunk to the WebSocket client
+                    answer += char
                     await websocket.send_text(char)
 
             # After all chunks are sent, close the conversation
             await websocket.send_text("[End of Response]")
+            add_message_text(channel_id, chat_id, answer, 2)
             await websocket.close()
 
     except WebSocketDisconnect:
@@ -261,4 +266,5 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
 
 
 if __name__ == "__main__":
-    uvicorn.run("app:app", host="localhost", port=8000, reload=False)
+    uvicorn.run("app:app", host="localhost", port=8000, reload=True)
+
