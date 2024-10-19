@@ -221,6 +221,7 @@ async def getConversation(channel_id: int, chat_id: int):
 async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int):
 
     try:
+        messages = get_conversation(channel_id, chat_id)
         await websocket.accept()
         while True:
             data = await websocket.receive_text()
@@ -257,7 +258,12 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
 
             # After all chunks are sent, close the conversation
             await websocket.send_text("[End of Response]")
+
             add_message_text(channel_id, chat_id, answer, 2)
+            if messages is None or messages == [] or messages == [None]:
+                label = get_llm_response(query)
+                update_chat_label_display(channel_id, chat_id, label)
+
             await websocket.close()
 
     except WebSocketDisconnect:
@@ -267,4 +273,3 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
 
 if __name__ == "__main__":
     uvicorn.run("app:app", host="localhost", port=8000, reload=True)
-
