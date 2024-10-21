@@ -234,7 +234,7 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
             # Start generating the response in chunks
             docs = chatbot.get_ordered_docs(query)
             docs_str = stringify_searched_docs(docs)
-            docs_metadata = [doc.metadata for doc in docs].copy()
+            docs_metadata = [doc.metadata for doc in docs].copy()[:4]
 
             # Send documents metadata first as JSON to the WebSocket client
             await websocket.send_json(

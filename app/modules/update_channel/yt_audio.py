@@ -71,7 +71,7 @@ import re
 # cipher.get_throttling_function_name = get_throttling_function_name
 
 
-def get_audios(channel_link: str, n_videos=2) -> list[str]:
+def get_audios(channel_link: str, n_videos=5) -> list[str]:
     ingested_videos_url = []
     chanel_obj = Channel(channel_link)
     channel_videos_obj = Channel("https://www.youtube.com/c/BBCNews/videos")

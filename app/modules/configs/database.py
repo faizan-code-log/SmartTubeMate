@@ -253,7 +253,7 @@ def get_publish_date(session: Session, url: str) -> datetime.date:  # type: igno
 
 def get_channels(session: Session) -> List[Dict]:  # type: ignore
     result = session.query(YtChannel.__table__.columns).all()
-    channels = [{"id": row[0], "channel_name": row[1]} for row in result]
+    channels = [{"id": row[0], "channel_name": row[1], "img": row[3]} for row in result]
     return channels
 
 
@@ -278,7 +278,7 @@ def get_a_conversation(session: Session, channel_id: int, chat_id: int):  # type
             "id": row[2],
             "msgType": row[3],
             "msgText": row[4],
-            "response_metadata": row[5],
+            "metadata": row[5]["metadata"] if row[5] and "metadata" in row[5] else None,
         }
         for row in result
     ]
