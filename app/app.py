@@ -1,6 +1,6 @@
 import uvicorn
 import logging
-from typing import Literal, Tuple
+from typing import Literal, Tuple, List
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from modules.update_channel.pipeline import pipeline
@@ -34,6 +34,7 @@ app.add_middleware(
 
 YOUTUBE_CHANNEL_LINK = "https://www.youtube.com/c/BBCNews/videos"
 chatbot: Chatbot = None
+conversation: List = None
 
 
 @app.get("/health")
@@ -185,6 +186,7 @@ async def addChat(channel_id: int):
 @app.get("/channel/{channel_id}/chat/{chat_id}")
 async def getConversation(channel_id: int, chat_id: int):
     try:
+        global conversation
         conversation = get_conversation(channel_id, chat_id)
         return JSONResponse(
             content={
@@ -220,21 +222,18 @@ async def getConversation(channel_id: int, chat_id: int):
 @app.websocket("/ws/chat/{channel_id}/{chat_id}")
 async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int):
 
+    await websocket.accept()
     try:
-        messages = get_conversation(channel_id, chat_id)
-        await websocket.accept()
         while True:
+            print("Recieving text for input...")
             data = await websocket.receive_text()
-            print("got data")
-            query = data  # Assuming the client sends just the query text
-            add_message_text(channel_id, chat_id, query, 1)
-            # chatbot = Chatbot(channel_id)  # Assuming you load chatbot with channel_id
-
+            query = data
             answer = ""
+
             # Start generating the response in chunks
             docs = chatbot.get_ordered_docs(query)
             docs_str = stringify_searched_docs(docs)
-            docs_metadata = [doc.metadata for doc in docs]
+            docs_metadata = [doc.metadata for doc in docs].copy()
 
             # Send documents metadata first as JSON to the WebSocket client
             await websocket.send_json(
@@ -256,19 +255,29 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
                     answer += char
                     await websocket.send_text(char)
 
-            # After all chunks are sent, close the conversation
             await websocket.send_text("[End of Response]")
 
-            add_message_text(channel_id, chat_id, answer, 2)
-            if messages is None or messages == [] or messages == [None]:
-                label = get_llm_response(query)
-                update_chat_label_display(channel_id, chat_id, label)
+            try:
+                print("Storing the query, response in db...")
+                add_message_text(channel_id, chat_id, query, 1)
+                add_message_text(channel_id, chat_id, answer, 2, docs_metadata)
+                if conversation is None or conversation == [] or conversation == [None]:
+                    label = get_llm_response(query)
+                    update_chat_label_display(channel_id, chat_id, label)
+            except Exception as e:
+                print("Error in saving the response: " + e.__str__())
+                break
 
-            await websocket.close()
+            print("Connection Closed..")
 
     except WebSocketDisconnect:
         print(f"Client disconnected from {channel_id}/{chat_id}")
         logger.info(f"Client disconnected from {channel_id}/{chat_id}")
+    except Exception as e:
+        print(f"Error in querying {channel_id}/{chat_id}: ", e.__str__())
+        logger.info(f"Error in querying {channel_id}/{chat_id}: ", e.__str__())
+    finally:
+        await websocket.close()
 
 
 if __name__ == "__main__":

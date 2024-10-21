@@ -1,11 +1,11 @@
-from typing import Union
+from typing import Union, List
 from modules.configs.database import (
     get_channel_url,
     get_db_session,
     get_channel_name,
     add_message,
     add_new_chat,
-    update_chat_label
+    update_chat_label,
 )
 
 
@@ -24,10 +24,25 @@ def get_channel(channel_id: int) -> str:
     return channel_name
 
 
-def add_message_text(channel_id: int, chat_id: int, query: str, msgtype: int) -> int:
+def add_message_text(
+    channel_id: int, chat_id: int, msg: str, msgtype: int, docs: List = None
+) -> int:
     id = None
+    docs_dict = None
     for session in get_db_session():
-        id = add_message(session, channel_id, chat_id, msgtype, query)
+        if docs:
+            docs = [
+                {
+                    "start": doc["start"] ,
+                    "end": doc["end"],
+                    "title": doc["title"],
+                    "video_url": doc["video_url"] if doc.get("video_url") else "" ,
+                }
+                for doc in docs
+            ]
+            docs_dict = {"metadata": docs}
+            print(docs)
+        id = add_message(session, channel_id, chat_id, msgtype, msg, docs_dict)
     return id
 
 
@@ -40,7 +55,8 @@ def add_chat(channel_id: int) -> Union[int, None]:
     except Exception as e:
         print(f"Error: Unable to add new chat {e.__str__()}")
         return None
-    
+
+
 def update_chat_label_display(channel_id: int, chat_id: int, label: str) -> None:
     try:
         for session in get_db_session():

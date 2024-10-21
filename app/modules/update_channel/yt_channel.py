@@ -56,6 +56,7 @@ def get_all_chats(channel_id: str):
     except Exception as e:
         raise Exception(f"Unable to load chats: {e.__str__()}")
 
+
 def get_conversation(channel_id: int, chat_id: int):
     try:
         result = None

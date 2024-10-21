@@ -62,7 +62,8 @@ CREATE TABLE "conversation"(
     "chatId" INTEGER,
     "id" INTEGER,
     "msgtype" SMALLINT,
-    "messageText" TEXT
+    "messageText" TEXT,
+    "response_metadata" JSONB
 );
 ALTER TABLE 
     "conversation" ADD PRIMARY KEY("channelId", "chatId", "id");

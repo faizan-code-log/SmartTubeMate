@@ -1,9 +1,9 @@
 import datetime
-from typing import Any, Generator, List, Dict
+from typing import Any, Generator, List, Dict, Optional
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import VARCHAR, TEXT, INTEGER, DATE, SMALLINT
+from sqlalchemy.dialects.postgresql import VARCHAR, TEXT, INTEGER, DATE, SMALLINT, JSONB
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.ext.declarative import declarative_base
@@ -121,12 +121,21 @@ class Conversation(Base):
         SMALLINT, ForeignKey(MsgType.msgtype), nullable=False
     )
     messageText: Mapped[str] = mapped_column(TEXT, nullable=False)
+    response_metadata: Mapped[Optional[Dict]] = mapped_column(JSONB, nullable=True)
 
-    def __init__(self, channelId, chatId, msgtype, messsageText):
+    def __init__(
+        self,
+        channelId,
+        chatId,
+        msgtype,
+        messsageText,
+        response_metadata: Optional[Dict] = None,
+    ):
         self.channelId = channelId
         self.chatId = chatId
         self.msgtype = msgtype
         self.messageText = messsageText
+        self.response_metadata = response_metadata
 
 
 ### DB functions ###
@@ -155,9 +164,10 @@ def add_message(
     chat_id: int,
     msgtype: int,
     messageText: str,
+    docs: Dict = None,
 ) -> int:
     try:
-        message = Conversation(channel_id, chat_id, msgtype, messageText)
+        message = Conversation(channel_id, chat_id, msgtype, messageText, docs)
         db.add(message)
         db.flush()
         db.refresh(message)
@@ -254,12 +264,20 @@ def get_chats(session: Session, channel_id: int) -> List[Dict]:  # type: ignore
 
 def get_a_conversation(session: Session, channel_id: int, chat_id: int):  # type: ignore
     result = session.execute(
-        select(Conversation.__table__.columns).where(
+        select(Conversation.__table__.columns)
+        .where(
             (Conversation.channelId == channel_id) & (Conversation.chatId == chat_id)
-        ).order_by(Conversation.id.asc())
+        )
+        .order_by(Conversation.id.asc())
     )
     conversation = [
-        {"id": row[2], "msgType": row[3], "msgText": row[4]} for row in result
+        {
+            "id": row[2],
+            "msgType": row[3],
+            "msgText": row[4],
+            "response_metadata": row[5],
+        }
+        for row in result
     ]
     return conversation
 
