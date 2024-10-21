@@ -41,7 +41,7 @@ def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
                     "end": segment["end"],
                     "title": segments["title"],
                     "upload_date": segments["upload_date"],
-                    "video_url": video_url,
+                    "video_id": video_url.split("=")[-1],
                 },
             )
             docs.append(doc)

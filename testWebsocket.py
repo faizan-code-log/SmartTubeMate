@@ -36,9 +36,9 @@ async def test_websocket(channel_id, chat_id, query):
 
 if __name__ == "__main__":
     # Define your channel_id, chat_id, and the query you want to send
-    channel_id = 1  # Example channel_id
-    chat_id = 2  # Example chat_id
-    query = "what happend in Florida?"  # Example query
+    channel_id = 2  # Example channel_id
+    chat_id = 1  # Example chat_id
+    query = "what was said by senior israel official?"  # Example query
 
     # Run the WebSocket test
     asyncio.run(test_websocket(channel_id, chat_id, query))

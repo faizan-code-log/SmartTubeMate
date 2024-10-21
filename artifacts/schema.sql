@@ -28,7 +28,8 @@ ALTER TABLE
 CREATE TABLE "channel"(
     "id" INTEGER NOT NULL GENERATED ALWAYS AS IDENTITY,
     "url" VARCHAR(255) UNIQUE,
-    "name" VARCHAR(128)
+    "name" VARCHAR(128) UNIQUE,
+    "profileImg" VARCHAR(255) UNIQUE
 );
 ALTER TABLE 
     "channel" ADD PRIMARY KEY("id");

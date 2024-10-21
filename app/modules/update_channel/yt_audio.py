@@ -4,7 +4,6 @@ from pytubefix.cli import on_progress
 import logging
 from datetime import date
 from config import AUDIO_DIR
-from modules.utils import sanitize_filename
 from modules.configs.database import (
     get_db_session,
     video_exists,
@@ -28,7 +27,6 @@ import re
 # _default_clients["IOS_EMBED"]["context"]["client"]["clientVersion"] = "19.08.35"
 # _default_clients["IOS_MUSIC"]["context"]["client"]["clientVersion"] = "6.41"
 # _default_clients["ANDROID_MUSIC"] = _default_clients["ANDROID_CREATOR"]
-
 
 
 # def get_throttling_function_name(js: str) -> str:
@@ -71,6 +69,7 @@ import re
 #     )
 
 # cipher.get_throttling_function_name = get_throttling_function_name
+
 
 def get_audios(channel_link: str, n_videos=2) -> list[str]:
     ingested_videos_url = []

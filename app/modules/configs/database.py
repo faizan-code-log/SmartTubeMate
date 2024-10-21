@@ -75,10 +75,12 @@ class YtChannel(Base):
     id: Mapped[int] = mapped_column(INTEGER, primary_key=True, nullable=False)
     name: Mapped[str] = mapped_column(VARCHAR, nullable=False)
     url: Mapped[str] = mapped_column(VARCHAR, nullable=False)
+    profileImg: Mapped[str] = mapped_column(VARCHAR, nullable=False)
 
-    def __init__(self, channelUrl, channelName):
+    def __init__(self, channelUrl, channelName, profile):
         self.url = channelUrl
         self.name = channelName
+        self.profileImg = profile
 
 
 class Chat(Base):
@@ -178,10 +180,11 @@ def add_message(
         raise Exception(str(e))
 
 
-def add_new_channel(db: Session, url: str, channel_name: str) -> int:  # type: ignore
-    yt_channel = YtChannel(url, channel_name)
+def add_new_channel(db: Session, url: str, channel_name: str, channel_profile_url: str) -> int:  # type: ignore
+    yt_channel = YtChannel(url, channel_name, channel_profile_url)
     print(url)
     print(channel_name)
+    print(channel_profile_url)
     try:
         db.add(yt_channel)
         db.flush()

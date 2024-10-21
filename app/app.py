@@ -58,6 +58,7 @@ async def addChannel(channel_url: str):
                             "id": response[0],
                             "channel_name": response[1],
                             "channel_url": channel_url,
+                            "channel_profile_img": response[2],
                         },
                     },
                     status_code=200,

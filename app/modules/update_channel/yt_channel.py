@@ -1,5 +1,6 @@
 from typing import Union, Tuple
 from pytube import Channel
+from modules.update_channel.YoutubeChannelScraper import YouTubeChannelScraper
 from modules.configs.database import (
     add_new_channel,
     get_db_session,
@@ -22,12 +23,14 @@ def get_channel_name(url: str) -> Union[str, None]:
 def add_channel(url: str) -> Union[Tuple, None]:
     try:
         id = None
+        channel_scraper = YouTubeChannelScraper()
+        channel_profile_url = channel_scraper.scrape_channel_image(url)
         channel_name = get_channel_name(url)
-        if channel_name:
+        if channel_name and channel_profile_url:
             for session in get_db_session():
-                id = add_new_channel(session, url, channel_name)
+                id = add_new_channel(session, url, channel_name, channel_profile_url)
             if id:
-                return (id, channel_name)
+                return (id, channel_name, channel_profile_url)
             else:
                 return ()
         else:

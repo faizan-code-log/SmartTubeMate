@@ -36,7 +36,7 @@ def add_message_text(
                     "start": doc["start"] ,
                     "end": doc["end"],
                     "title": doc["title"],
-                    "video_url": doc["video_url"] if doc.get("video_url") else "" ,
+                    "video_id": doc["video_id"] if doc.get("video_id") else "" ,
                 }
                 for doc in docs
             ]
