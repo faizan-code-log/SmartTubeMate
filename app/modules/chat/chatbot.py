@@ -44,7 +44,7 @@ class Chatbot:
             {
                 "context": itemgetter("context"),
                 "query": itemgetter("query"),
-                "channel": itemgetter("channel"),
+                "date": itemgetter("date"),
             }
             | self.prompt
             | self.llm
@@ -87,7 +87,7 @@ class Chatbot:
         print("Getting docs from retriever")
         docs = self.retriever.invoke(input=input_query)
         print("retreived docs from retreiver")
-        docs = self.splitter.transform_documents(docs)
+        # docs = self.splitter.transform_documents(docs)
         # docs = self.reordering.transform_documents(docs)
         # docs_str = stringify_searched_docs(docs)
         print("Returned docs")

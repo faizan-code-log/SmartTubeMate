@@ -1,5 +1,6 @@
 import uvicorn
 import logging
+import datetime
 from typing import Literal, Tuple, List
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -12,7 +13,7 @@ from modules.update_channel.yt_channel import (
     get_all_chats,
     get_conversation,
 )
-from modules.utils import stringify_searched_docs
+from modules.utils import stringify_searched_docs, pretty_print_docs
 from utils import get_llm_response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import WebSocket, WebSocketDisconnect
@@ -234,8 +235,8 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
             # Start generating the response in chunks
             docs = chatbot.get_ordered_docs(query)
             docs_str = stringify_searched_docs(docs)
-            docs_metadata = [doc.metadata for doc in docs].copy()[:4]
-
+            docs_metadata = [doc.metadata for doc in docs]
+            print(docs_str)
             # Send documents metadata first as JSON to the WebSocket client
             await websocket.send_json(
                 {
@@ -246,11 +247,11 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
             # Start sending the streaming response to the client
             async for chunk in chatbot.chain.astream(
                 {
-                    "channel": chatbot.channel_name,
-                    "query": query,
+                    "date": datetime.datetime.today().strftime('%Y-%m-%d'),
                     "context": docs_str,
+                    "query": query
                 }
-            ):
+            ):  
                 for char in chunk:
                     # Send each chunk to the WebSocket client
                     answer += char

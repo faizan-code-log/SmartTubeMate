@@ -23,7 +23,7 @@ async def test_websocket(channel_id, chat_id, query):
 
                 # Check if the end of response message is received
                 if "[End of Response]" in response:
-                    print(response)
+                    print("Answer: ", response)
                     print("End of response received, closing connection.")
 
         except ConnectionClosedOK:
@@ -37,8 +37,8 @@ async def test_websocket(channel_id, chat_id, query):
 if __name__ == "__main__":
     # Define your channel_id, chat_id, and the query you want to send
     channel_id = 2  # Example channel_id
-    chat_id = 1  # Example chat_id
-    query = "what was said by senior israel official?"  # Example query
+    chat_id = 2  # Example chat_id
+    query = "how russia attacks ukraine?"  # Example query
 
     # Run the WebSocket test
     asyncio.run(test_websocket(channel_id, chat_id, query))
