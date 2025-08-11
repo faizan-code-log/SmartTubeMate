@@ -62,6 +62,6 @@ def pretty_print_docs(docs):
 def stringify_searched_docs(docs: List[Document]) -> str:
     docs_str = ""
     for i, doc in enumerate(docs):
-        docs_str += f"""\nKnowledge {i}: \nTitle -> {doc.metadata.get("Title")}, 
-                        \nUpload Date -> {doc.metadata.get("Upload_Date")} \n\n{doc.page_content}\n"""
+        docs_str += f"""\nKnowledge {i}: \nTitle -> {doc.metadata.get("title")}, 
+                        \nUpload Date -> {doc.metadata.get("upload_date")} \n\n{doc.page_content}\n"""
     return docs_str

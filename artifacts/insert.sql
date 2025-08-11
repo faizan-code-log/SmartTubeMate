@@ -10,3 +10,8 @@ VALUES
 (1, 'Download'),
 (2, 'Transcription'),
 (3, 'Delete');
+
+INSERT INTO msgtype (msgtype, description)
+VALUES
+(1, 'User Query'),
+(2, 'Bot Response');

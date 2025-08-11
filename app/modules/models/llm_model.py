@@ -31,6 +31,7 @@ class LLMModelManager:
                 max_tokens=None,
                 timeout=None,
                 max_retries=2,
+                disable_streaming=False,
                 api_key=settings.get_api_key("google").get_secret_value(),
             )
         except Exception as e:

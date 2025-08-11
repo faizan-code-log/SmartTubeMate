@@ -1,6 +1,7 @@
 from operator import itemgetter
-from typing import Literal
+from typing import Literal, Tuple, List, Dict
 from dotenv import load_dotenv
+from langchain_core.documents import Document
 from langchain.prompts import ChatPromptTemplate
 from langchain.retrievers import ContextualCompressionRetriever
 from langchain.retrievers.document_compressors import EmbeddingsFilter
@@ -15,33 +16,35 @@ from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 from modules.models.llm_model import LLMModelManager
 from modules.models.embedding_model import EmbeddingLoader
 from modules.chat.prompt import chat_prompt
-
+from modules.configs.database import get_channel_url, get_db_session, get_channel_name
 from modules.utils import get_splitter, get_vector_store, stringify_searched_docs
+from modules.chat.utils import get_channel, get_channel_collection
 
 load_dotenv(override=True)
 
 
 class Chatbot:
-    def __init__(self, channel_name: str):
+    def __init__(self, channel_id: int):
         llm_loader = LLMModelManager()
         embedding_loader = EmbeddingLoader(model_type="huggingface")
 
-        self.channel_name = channel_name
+        self.channel_name = get_channel(channel_id)
         self.llm = llm_loader.get_model()
         self.embeddings = embedding_loader.get_embeddings()
         self.splitter = get_splitter("recursive")
+        collection = get_channel_collection(channel_id)
         self.retriever = self.get_retriever(
-            collection_name=channel_name, retriever_type="vector"
+            collection_name=collection, retriever_type="vector"
         )
 
         # self.reordering = LongContextReorder()
 
         self.prompt = ChatPromptTemplate.from_template(chat_prompt)
-        self.chain = (
+        self.chain = (  # Langchain Expression Language
             {
                 "context": itemgetter("context"),
                 "query": itemgetter("query"),
-                "channel": itemgetter("channel"),
+                "date": itemgetter("date"),
             }
             | self.prompt
             | self.llm
@@ -84,18 +87,31 @@ class Chatbot:
         print("Getting docs from retriever")
         docs = self.retriever.invoke(input=input_query)
         print("retreived docs from retreiver")
-        docs = self.splitter.transform_documents(docs)
+        # docs = self.splitter.transform_documents(docs)
         # docs = self.reordering.transform_documents(docs)
-        docs_str = stringify_searched_docs(docs)
+        # docs_str = stringify_searched_docs(docs)
+        print("Returned docs")
         # print(docs_str)
-        return docs_str
+        return docs
 
-    def chat(self, input_query: str) -> str:
-        answer = self.chain.invoke(
-            {
-                "channel": self.channel_name,
-                "query": input_query,
-                "context": self.get_ordered_docs(input_query),
-            }
-        )
-        return answer
+    # def chat(self, input_query: str) -> Tuple[str, List[Dict]]:
+    #     docs = self.get_ordered_docs(input_query)
+    #     docs_str = stringify_searched_docs(docs)
+
+    #     answer = self.chain.invoke(
+    #         {
+    #             "channel": self.channel_name,
+    #             "query": input_query,
+    #             "context": docs_str,
+    #         },
+    #     )
+    #     async for chunk in self.chain.astream(
+    #         {
+    #             "channel": self.channel_name,
+    #             "query": input_query,
+    #             "context": docs_str,
+    #         }
+    #     ):
+    #         print(chunk, end="|", flush=True)
+    #     docs_metadata = [doc.metadata for doc in docs]
+    #     return (answer, docs_metadata)

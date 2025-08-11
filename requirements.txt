@@ -14,3 +14,5 @@ langchain-core
 langchain-google-genai
 pydantic
 pydantic-settings
+logger
+selenium
