@@ -1,5 +1,5 @@
 import re
-from modules.models.llm_model import LLMModelManager
+from app.modules.models.llm_model import LLMModelManager
 from langchain_core.prompts import ChatPromptTemplate
 
 

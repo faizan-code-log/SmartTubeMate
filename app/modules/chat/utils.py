@@ -1,5 +1,5 @@
 from typing import Union, List
-from modules.configs.database import (
+from app.modules.configs.database import (
     get_channel_url,
     get_db_session,
     get_channel_name,

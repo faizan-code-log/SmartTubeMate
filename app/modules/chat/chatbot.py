@@ -13,12 +13,12 @@ from langchain.retrievers.document_compressors import (
 from langchain_community.document_transformers import EmbeddingsRedundantFilter
 from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 
-from modules.models.llm_model import LLMModelManager
-from modules.models.embedding_model import EmbeddingLoader
-from modules.chat.prompt import chat_prompt
-from modules.configs.database import get_channel_url, get_db_session, get_channel_name
-from modules.utils import get_splitter, get_vector_store, stringify_searched_docs
-from modules.chat.utils import get_channel, get_channel_collection
+from app.modules.models.llm_model import LLMModelManager
+from app.modules.models.embedding_model import EmbeddingLoader
+from app.modules.chat.prompt import chat_prompt
+from app.modules.configs.database import get_channel_url, get_db_session, get_channel_name
+from app.modules.utils import get_splitter, get_vector_store, stringify_searched_docs
+from app.modules.chat.utils import get_channel, get_channel_collection
 
 load_dotenv(override=True)
 

@@ -8,7 +8,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import ForeignKey, MetaData
-from config import dbConnection
+from app.config import dbConnection
 
 URL = URL.create(
     drivername="postgresql+psycopg2",
@@ -203,6 +203,17 @@ def add_new_chat(db: Session, channel_id: int) -> int:  # type: ignore
     db.refresh(yt_chat)
     db.commit()
     return yt_chat.id
+
+
+def get_video_status(db: Session, url: str) -> Optional[int]:
+    """Get the current status of a video by URL."""
+    try:
+        ingestedObj = db.query(Ingested).filter_by(url=url).first()
+        if ingestedObj:
+            return ingestedObj.status
+        return None
+    except Exception as e:
+        raise Exception(f"Error getting status for video {url}: {e}")
 
 
 def update_ingested_status(db: Session, url: str, status: int) -> None:  # type: ignore

@@ -3,12 +3,12 @@ from typing import Optional, List, Literal
 from langchain_experimental.text_splitter import SemanticChunker
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
-from modules.models.embedding_model import EmbeddingLoader
+from app.modules.models.embedding_model import EmbeddingLoader
 from langchain.text_splitter import (
     RecursiveCharacterTextSplitter,
     CharacterTextSplitter,
 )
-from config import VECTOR_DB_DIR
+from app.config import VECTOR_DB_DIR
 from dotenv import load_dotenv
 
 load_dotenv()

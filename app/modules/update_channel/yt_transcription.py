@@ -1,11 +1,12 @@
+from fileinput import filename
 from faster_whisper import WhisperModel
 import logging
 import os
 import json
 from typing import Any, Dict
 from collections.abc import Iterable
-from config import TRANSCRIPT_DIR, AUDIO_DIR
-from modules.configs.database import (
+from app.config import TRANSCRIPT_DIR, AUDIO_DIR
+from app.modules.configs.database import (
     get_db_session,
     get_title_by_url,
     update_ingested_status,
@@ -59,22 +60,34 @@ def transcribe_video(video_url: str) -> str:
             )
             return None
 
-    video_id = video_url.split("=")[-1]
-    filename = video_id + ".mp4"
-    mp4_path = os.path.normpath(os.path.join(AUDIO_DIR, filename))
 
-    print(mp4_path)
-    if not os.path.exists(mp4_path):
-        logging.error(f"MP4 path not exists: {mp4_path}")
+    video_id = video_url.split("=")[-1]
+    # List of possible audio/video extensions to check
+    possible_exts = ["mp4", "m4a", "webm", "mp3", "wav", "aac", "ogg", "flac"]
+    found_path = None
+    filename = None
+
+    for ext in possible_exts:
+        candidate_path = os.path.normpath(os.path.join(AUDIO_DIR, f"{video_id}.{ext}"))
+        if os.path.exists(candidate_path):
+            found_path = candidate_path
+            filename = f"{video_id}.{ext}"
+            break
+    
+    if not os.path.exists(found_path):
+        logging.error(f"Audio file path not exists: {found_path}")
         return None
-    print("mp4 path exists")
+
+    print(found_path)
+
+    print("path exists: "+found_path)
     text_output_path = os.path.normpath(
         os.path.join(TRANSCRIPT_DIR, os.path.splitext(filename)[0] + ".json")
     )
 
     print(text_output_path)
     try:
-        segments, info = model.transcribe(mp4_path, beam_size=5) 
+        segments, info = model.transcribe(found_path, beam_size=5) 
         aggregateSegments(segments, file_content, info.duration)
         with open(text_output_path, "w", encoding="utf-8") as f:
             json.dump(file_content, f)
@@ -83,9 +96,6 @@ def transcribe_video(video_url: str) -> str:
         print(f"Error while transcripting {filename}")
         logging.error(f"Error on {filename} transcription - Error: {e.__str__()}")
         return None
-
-    for session in get_db_session():
-        update_ingested_status(session, video_url, 2)
 
     logging.info(f"Transcription of {filename} saved to: {text_output_path}")
     return text_output_path

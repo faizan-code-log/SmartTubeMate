@@ -1,6 +1,6 @@
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_openai import OpenAIEmbeddings
-from modules.configs.APIKeyManager import GenericAPISettings
+from app.modules.configs.APIKeyManager import GenericAPISettings
 from typing import Literal
 from dotenv import load_dotenv
 import os

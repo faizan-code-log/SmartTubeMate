@@ -1,7 +1,7 @@
 from dotenv import load_dotenv
 import threading
 from langchain_google_genai import ChatGoogleGenerativeAI
-from modules.configs.APIKeyManager import GenericAPISettings
+from app.modules.configs.APIKeyManager import GenericAPISettings
 
 load_dotenv()
 

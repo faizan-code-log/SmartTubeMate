@@ -1,20 +1,23 @@
+import debugpy
+debugpy.listen(("0.0.0.0", 5678))
+print("🔍 Waiting for debugger attach...")
 import uvicorn
 import logging
 import datetime
 from typing import Literal, Tuple, List
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from modules.update_channel.pipeline import pipeline
-from modules.chat.chatbot import Chatbot
-from modules.chat.utils import add_message_text, add_chat, update_chat_label_display
-from modules.update_channel.yt_channel import (
+from app.modules.update_channel.pipeline import pipeline
+from app.modules.chat.chatbot import Chatbot
+from app.modules.chat.utils import add_message_text, add_chat, update_chat_label_display
+from app.modules.update_channel.yt_channel import (
     add_channel,
     get_all_channels,
     get_all_chats,
     get_conversation,
 )
-from modules.utils import stringify_searched_docs, pretty_print_docs
-from utils import get_llm_response
+from app.modules.utils import stringify_searched_docs, pretty_print_docs
+from app.utils import get_llm_response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -282,5 +285,5 @@ async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int
         await websocket.close()
 
 
-if __name__ == "__main__":
-    uvicorn.run("app:app", host="localhost", port=8000, reload=True)
+# if __name__ == "__main__":
+#     uvicorn.run("app:app", host="localhost", port=8000)
