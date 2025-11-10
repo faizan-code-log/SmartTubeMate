@@ -2,15 +2,15 @@
 """
 Launcher script for SmartTubeMate FastAPI application
 """
-import sys
-import os
-
-# Add the current directory to Python path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-# Import and run the FastAPI app
-from app.app import app
+import uvicorn
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    # Use import string format for reload to work properly
+    # Format: "module.path:variable_name"
+    uvicorn.run(
+        "app.app:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=True,
+        log_level="info"
+    )

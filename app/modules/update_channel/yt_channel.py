@@ -1,4 +1,5 @@
-from typing import Union, Tuple
+from typing import Union, Tuple, List, Dict, Optional
+import logging
 import yt_dlp
 from app.modules.update_channel.YoutubeChannelScraper import YouTubeChannelScraper
 from app.modules.configs.database import (
@@ -8,6 +9,9 @@ from app.modules.configs.database import (
     get_chats,
     get_a_conversation,
 )
+from app.modules.configs.db import get_db_manager
+
+logger = logging.getLogger(__name__)
 
 def get_channel_avatar_url(channel_url):
     ydl_opts = {
@@ -105,50 +109,114 @@ def get_channel_info_from_video(channel_url):
             return None
 
 
-def add_channel(url: str) -> Union[Tuple, None]:
+def add_channel(url: str) -> Union[Tuple[int, str, str], Tuple[()], None]:
+    """
+    Add a new YouTube channel to the database.
+    
+    Args:
+        url: YouTube channel URL
+        
+    Returns:
+        Tuple of (channel_id, channel_name, profile_img_url) if added successfully,
+        Empty tuple () if channel already exists,
+        None if unable to fetch channel information
+        
+    Raises:
+        Exception: If unable to fetch channel information
+    """
     try:
-        id = None
+        logger.info(f"Attempting to add channel: {url}")
+        
+        # Fetch channel information
         channel_profile_url = get_channel_avatar_url(url)
         channel_name = get_channel_name(url)
-        if channel_name and channel_profile_url:
-            for session in get_db_session():
-                id = add_new_channel(session, url, channel_name, channel_profile_url)
-            if id:
-                return (id, channel_name, channel_profile_url)
+        
+        if not channel_name or not channel_profile_url:
+            logger.warning(f"Unable to fetch channel information for URL: {url}")
+            raise Exception("Unable to fetch channel name or profile image from URL")
+        
+        # Add channel to database
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            channel_id = add_new_channel(session, url, channel_name, channel_profile_url)
+            
+            if channel_id:
+                logger.info(f"Channel added successfully: {channel_name} (ID: {channel_id})")
+                return (channel_id, channel_name, channel_profile_url)
             else:
+                logger.info(f"Channel already exists: {url}")
                 return ()
-        else:
-            raise Exception("Unable to fetch channel name from URL")
+                
     except Exception as e:
-        print(f"Error: {e.__str__()}")
+        logger.error(f"Error adding channel {url}: {str(e)}", exc_info=True)
         return None
 
 
-def get_all_channels():
+def get_all_channels() -> List[Dict]:
+    """
+    Get all channels from the database.
+    
+    Returns:
+        List of channel dictionaries with keys: id, channel_name, url, img
+        
+    Raises:
+        Exception: If database query fails
+    """
     try:
-        result = None
-        for session in get_db_session():
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
             result = get_channels(session)
-        return result
+            logger.info(f"Retrieved {len(result) if result else 0} channels from database")
+            return result or []
     except Exception as e:
-        raise Exception(f"Unable to load channels: {e.__str__()}")
+        logger.error(f"Error retrieving channels from database: {str(e)}", exc_info=True)
+        raise Exception(f"Unable to load channels: {str(e)}") from e
 
 
-def get_all_chats(channel_id: str):
+def get_all_chats(channel_id: int) -> List[Dict]:
+    """
+    Get all chats for a channel.
+    
+    Args:
+        channel_id: Channel ID
+        
+    Returns:
+        List of chat dictionaries with keys: id, previewText
+        
+    Raises:
+        Exception: If database query fails
+    """
     try:
-        result = None
-        for session in get_db_session():
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
             result = get_chats(session, channel_id)
-        return result
+            logger.info(f"Retrieved {len(result) if result else 0} chats for channel {channel_id}")
+            return result or []
     except Exception as e:
-        raise Exception(f"Unable to load chats: {e.__str__()}")
+        logger.error(f"Error retrieving chats for channel {channel_id}: {str(e)}", exc_info=True)
+        raise Exception(f"Unable to load chats: {str(e)}") from e
 
 
-def get_conversation(channel_id: int, chat_id: int):
+def get_conversation(channel_id: int, chat_id: int) -> List[Dict]:
+    """
+    Get conversation messages for a chat.
+    
+    Args:
+        channel_id: Channel ID
+        chat_id: Chat ID
+        
+    Returns:
+        List of message dictionaries with keys: id, msgType, msgText, metadata
+        
+    Raises:
+        Exception: If database query fails
+    """
     try:
-        result = None
-        for session in get_db_session():
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
             result = get_a_conversation(session, channel_id, chat_id)
-        return result
+            logger.info(f"Retrieved {len(result) if result else 0} messages for chat {chat_id} in channel {channel_id}")
+            return result or []
     except Exception as e:
-        raise Exception(f"Unable to get conversation: {e.__str__()}")
+        logger.error(f"Error retrieving conversation for channel {channel_id}, chat {chat_id}: {str(e)}", exc_info=True)
+        raise Exception(f"Unable to get conversation: {str(e)}") from e

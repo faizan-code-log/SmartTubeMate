@@ -1,23 +1,19 @@
-from typing import Union, List
+from typing import Union, List, Optional
 from app.modules.update_channel.yt_audio import get_audios_efficient
 from app.modules.update_channel.yt_transcription import transcribe_video
 from app.modules.vectordb.db_ingestion import ingest_file
 from app.modules.configs.database import (
-    get_db_session,
     update_ingested_status,
     get_channel_url,
     get_video_status
 )
+from app.modules.configs.db import get_db_manager
 from app.config import TRANSCRIPT_DIR
 import logging
 import os
 
 # Configure logging
-logging.basicConfig(
-    filename="./app/logs/pipeline.log",
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
+logger = logging.getLogger(__name__)
 
 # Status codes from database
 STATUS_DOWNLOAD = 1      # Video needs to be downloaded
@@ -25,7 +21,7 @@ STATUS_TRANSCRIPTION = 2 # Video needs transcription
 STATUS_INGESTION = 0     # Video needs vector database ingestion
 
 
-def pipeline(channel_id: int) -> Union[bool, None]:
+def pipeline(channel_id: int, job_id: Optional[str] = None) -> Union[bool, None]:
     """
     Main pipeline function that processes videos based on their current status.
     
@@ -36,39 +32,69 @@ def pipeline(channel_id: int) -> Union[bool, None]:
     
     Args:
         channel_id: ID of the YouTube channel to process
+        job_id: Optional job ID for progress tracking
         
     Returns:
         bool: True if processing completed successfully
         None: If no videos were processed
         False: If an error occurred
     """
+    from app.modules.jobs.job_manager import job_manager
+    
     try:
-        # Get channel URL
-        channel_url = None
-        for session in get_db_session():
+        # Get channel URL using new session management
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
             channel_url = get_channel_url(session, channel_id)
         
         if not channel_url:
-            logging.error(f"Could not get channel URL for channel ID: {channel_id}")
+            logger.error(f"Could not get channel URL for channel ID: {channel_id}")
+            if job_id:
+                job_manager.update_progress(job_id, {"error": "Channel URL not found"})
             return False
         
-        logging.info(f"Starting pipeline for channel ID: {channel_id}, URL: {channel_url}")
+        logger.info(f"Starting pipeline for channel ID: {channel_id}, URL: {channel_url}")
+        if job_id:
+            job_manager.update_progress(job_id, {
+                "stage": "initializing",
+                "channel_url": channel_url
+            })
         
         # Get videos that need processing (download, transcription, or ingestion)
         videos_to_process = get_audios_efficient(channel_link=channel_url)
         
         if not videos_to_process:
-            logging.info(f"No videos need processing for channel: {channel_url}")
+            logger.info(f"No videos need processing for channel: {channel_url}")
+            if job_id:
+                job_manager.update_progress(job_id, {
+                    "stage": "completed",
+                    "message": "No videos to process"
+                })
             return None
         
-        logging.info(f"Found {len(videos_to_process)} videos that need processing")
+        logger.info(f"Found {len(videos_to_process)} videos that need processing")
+        if job_id:
+            job_manager.update_progress(job_id, {
+                "stage": "processing",
+                "total_videos": len(videos_to_process),
+                "processed": 0,
+                "success": 0,
+                "errors": 0
+            })
         
         # Process each video according to its status
         success_count = 0
         error_count = 0
         
-        for video_url in videos_to_process:
+        for idx, video_url in enumerate(videos_to_process, 1):
             try:
+                if job_id:
+                    job_manager.update_progress(job_id, {
+                        "current_video": video_url,
+                        "processed": idx,
+                        "progress_percent": int((idx / len(videos_to_process)) * 100)
+                    })
+                
                 # Process transcription first
                 transcription_path = process_video_transcription(video_url)
                 
@@ -77,20 +103,28 @@ def pipeline(channel_id: int) -> Union[bool, None]:
                     ingestion_success = process_video_ingestion(transcription_path, video_url, channel_url)
                     if ingestion_success:
                         success_count += 1
-                        logging.info(f"Successfully processed video: {video_url}")
+                        logger.info(f"Successfully processed video: {video_url}")
                     else:
                         error_count += 1
-                        logging.error(f"Ingestion failed for video: {video_url}")
+                        logger.error(f"Ingestion failed for video: {video_url}")
                 else:
                     error_count += 1
-                    logging.error(f"Transcription failed for video: {video_url}")
+                    logger.error(f"Transcription failed for video: {video_url}")
                     
             except Exception as e:
                 error_count += 1
-                logging.error(f"Error processing video {video_url}: {str(e)}")
+                logger.error(f"Error processing video {video_url}: {str(e)}", exc_info=True)
                 continue
         
-        logging.info(f"Pipeline completed. Success: {success_count}, Errors: {error_count}")
+        logger.info(f"Pipeline completed. Success: {success_count}, Errors: {error_count}")
+        
+        if job_id:
+            job_manager.update_progress(job_id, {
+                "stage": "completed",
+                "success": success_count,
+                "errors": error_count,
+                "total": len(videos_to_process)
+            })
         
         if error_count == 0:
             return True
@@ -100,11 +134,16 @@ def pipeline(channel_id: int) -> Union[bool, None]:
             return False
             
     except Exception as e:
-        logging.error(f"Pipeline failed for channel {channel_id}: {str(e)}")
+        logger.error(f"Pipeline failed for channel {channel_id}: {str(e)}", exc_info=True)
+        if job_id:
+            job_manager.update_progress(job_id, {
+                "stage": "failed",
+                "error": str(e)
+            })
         return False
 
 
-def process_video_transcription(video_url: str):
+def process_video_transcription(video_url: str) -> Optional[str]:
     """
     Process transcription for a video based on its current status.
     
@@ -112,50 +151,42 @@ def process_video_transcription(video_url: str):
         video_url: URL of the video to process
         
     Returns:
-        bool: True if transcription was successful or not needed, False otherwise
+        Transcription file path if successful, None otherwise
     """
     try:
-        for session in get_db_session():
-            try:
-                current_status = get_video_status(session, video_url)
-                
-                if current_status == STATUS_DOWNLOAD:
-                    # Video needs transcription
-                    logging.info(f"Processing transcription for video: {video_url}")
-                    transcription_path = transcribe_video(video_url)
-                    if transcription_path:
-                        update_ingested_status(session, video_url, STATUS_TRANSCRIPTION)
-                        logging.info(f"Transcription completed for: {video_url}")
-                        return transcription_path
-                    else:
-                        logging.error(f"Transcription failed for video: {video_url}")
-                        return None
-                
-                elif current_status == STATUS_TRANSCRIPTION:
-                    # Video already has transcription, skip
-                    logging.info(f"Video {video_url} already has transcription (status: {current_status})")
-                    return os.path.normpath(
-                        os.path.join(TRANSCRIPT_DIR, video_url.split("=")[-1] + ".json")
-                    )
-                
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            current_status = get_video_status(session, video_url)
+            
+            if current_status == STATUS_DOWNLOAD:
+                # Video needs transcription
+                logger.info(f"Processing transcription for video: {video_url}")
+                transcription_path = transcribe_video(video_url)
+                if transcription_path:
+                    update_ingested_status(session, video_url, STATUS_TRANSCRIPTION)
+                    logger.info(f"Transcription completed for: {video_url}")
+                    return transcription_path
                 else:
-                    # Video is complete or has unknown status
-                    logging.info(f"Video {video_url} has status {current_status}, skipping transcription")
-                    return os.path.normpath(
-                        os.path.join(TRANSCRIPT_DIR, video_url.split("=")[-1] + ".json")
-                    )
-                    
-            except Exception as e:
-                logging.error(f"Error processing transcription for video {video_url} in session: {str(e)}")
-                session.rollback()
-                return None
-            break  # Break after first successful session
-        
-        return None
+                    logger.error(f"Transcription failed for video: {video_url}")
+                    return None
+            
+            elif current_status == STATUS_TRANSCRIPTION:
+                # Video already has transcription, skip
+                logger.info(f"Video {video_url} already has transcription (status: {current_status})")
+                return os.path.normpath(
+                    os.path.join(TRANSCRIPT_DIR, video_url.split("=")[-1] + ".json")
+                )
+            
+            else:
+                # Video is complete or has unknown status
+                logger.info(f"Video {video_url} has status {current_status}, skipping transcription")
+                return os.path.normpath(
+                    os.path.join(TRANSCRIPT_DIR, video_url.split("=")[-1] + ".json")
+                )
         
     except Exception as e:
-        logging.error(f"Error in process_video_transcription for {video_url}: {str(e)}")
-        return False
+        logger.error(f"Error in process_video_transcription for {video_url}: {str(e)}", exc_info=True)
+        return None
 
 
 def process_video_ingestion(transcription_path: str, video_url: str, channel_url: str) -> bool:
@@ -163,6 +194,7 @@ def process_video_ingestion(transcription_path: str, video_url: str, channel_url
     Process ingestion for a video based on its current status.
     
     Args:
+        transcription_path: Path to transcription file
         video_url: URL of the video to process
         channel_url: URL of the channel (for context)
         
@@ -170,44 +202,36 @@ def process_video_ingestion(transcription_path: str, video_url: str, channel_url
         bool: True if ingestion was successful or not needed, False otherwise
     """
     try:
-        for session in get_db_session():
-            try:
-                current_status = get_video_status(session, video_url)
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            current_status = get_video_status(session, video_url)
+            
+            if current_status == STATUS_TRANSCRIPTION:
+                # Video needs ingestion
+                logger.info(f"Processing ingestion for video: {video_url}")
                 
-                if current_status == STATUS_TRANSCRIPTION:
-                    # Video needs ingestion
-                    logging.info(f"Processing ingestion for video: {video_url}")
-                    
-                    if transcription_path:
-                        if ingest_file(transcription_path, channel_url, video_url):
-                            update_ingested_status(session, video_url, STATUS_INGESTION)  # Mark as complete
-                            logging.info(f"Ingestion completed for video: {video_url}")
-                            return True
-                        else:
-                            logging.error(f"Ingestion failed for video: {video_url}")
-                            return False
+                if transcription_path:
+                    if ingest_file(transcription_path, channel_url, video_url):
+                        update_ingested_status(session, video_url, STATUS_INGESTION)  # Mark as complete
+                        logger.info(f"Ingestion completed for video: {video_url}")
+                        return True
                     else:
-                        logging.error(f"Could not get transcription path for video: {video_url}")
+                        logger.error(f"Ingestion failed for video: {video_url}")
                         return False
-                
-                elif current_status == STATUS_INGESTION:
-                    # Video needs ingestion (status 0)
-                    logging.info(f"Video is already Ingested: {video_url}")
-                    return True
-                
                 else:
-                    # Unknown status, skip ingestion
-                    logging.warning(f"Video {video_url} has unknown status {current_status}, skipping ingestion")
+                    logger.error(f"Could not get transcription path for video: {video_url}")
                     return False
-                    
-            except Exception as e:
-                logging.error(f"Error processing ingestion for video {video_url} in session: {str(e)}")
-                session.rollback()
+            
+            elif current_status == STATUS_INGESTION:
+                # Video already ingested
+                logger.info(f"Video is already ingested: {video_url}")
+                return True
+            
+            else:
+                # Unknown status, skip ingestion
+                logger.warning(f"Video {video_url} has unknown status {current_status}, skipping ingestion")
                 return False
-            break  # Break after first successful session
-        
-        return False
         
     except Exception as e:
-        logging.error(f"Error in process_video_ingestion for {video_url}: {str(e)}")
+        logger.error(f"Error in process_video_ingestion for {video_url}: {str(e)}", exc_info=True)
         return False

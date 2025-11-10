@@ -1,4 +1,5 @@
-from typing import Union, List
+from typing import Union, List, Optional
+import logging
 from app.modules.configs.database import (
     get_channel_url,
     get_db_session,
@@ -7,12 +8,15 @@ from app.modules.configs.database import (
     add_new_chat,
     update_chat_label,
 )
+from app.modules.configs.db import get_db_manager
+
+logger = logging.getLogger(__name__)
 
 
 def get_channel_collection(channel_id: int) -> str:
     collection = None
     for session in get_db_session():
-        collection = get_channel_url(session=session, id=channel_id).split("/")[-1]
+        collection = get_channel_url(session=session, channel_id=channel_id).split("/")[-1]
     print(collection + "loaded")
     return collection
 
@@ -46,14 +50,27 @@ def add_message_text(
     return id
 
 
-def add_chat(channel_id: int) -> Union[int, None]:
+def add_chat(channel_id: int) -> Optional[int]:
+    """
+    Add a new chat for a channel.
+    
+    Args:
+        channel_id: Channel ID
+        
+    Returns:
+        Chat ID if created successfully, None otherwise
+        
+    Raises:
+        Exception: If database operation fails
+    """
     try:
-        id = None
-        for session in get_db_session():
-            id = add_new_chat(session, channel_id)
-        return id
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            chat_id = add_new_chat(session, channel_id)
+            logger.info(f"Successfully created chat {chat_id} for channel {channel_id}")
+            return chat_id
     except Exception as e:
-        print(f"Error: Unable to add new chat {e.__str__()}")
+        logger.error(f"Error creating chat for channel {channel_id}: {str(e)}", exc_info=True)
         return None
 
 
