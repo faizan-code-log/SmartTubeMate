@@ -1,18 +1,14 @@
-import logging
 import json
 import datetime
 from typing import Dict, List, Union
 from dotenv import load_dotenv
 from langchain_core.documents import Document
 from app.modules.utils import get_splitter, get_vector_store
+from app.modules.configs.logging_config import get_logger
 
 load_dotenv()
 
-logging.basicConfig(
-    filename="./app/logs/ingestion_pipeline.log",
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
+logger = get_logger(__name__)
 
 
 def load_file(file: str) -> Dict[str, Union[str, List[Dict[str, Union[float, str]]]]]:
@@ -23,7 +19,7 @@ def load_file(file: str) -> Dict[str, Union[str, List[Dict[str, Union[float, str
 
 
 def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
-    logging.info(f"Ingestion of video '{file.split(".")[0]}'")
+    logger.info(f"Ingestion of video '{file.split(".")[0]}'")
     try:
         segments = load_file(file)
         docs: List[Document] = []
@@ -45,9 +41,9 @@ def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
         db = get_vector_store(collection_name=collection)
         db.add_documents(docs)
 
-        logging.info(f"Added video '{segments["title"]}' in vector database")
+        logger.info(f"Added video '{segments["title"]}' in vector database")
     except Exception as e:
-        logging.error(f"Error in ingesting video '{segments["title"]}': {e.__str__()}")
+        logger.error(f"Error in ingesting video '{segments.get("title", "unknown")}': {e.__str__()}", exc_info=True)
         return False
 
     return True

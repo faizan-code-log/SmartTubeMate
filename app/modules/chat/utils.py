@@ -1,8 +1,7 @@
 from typing import Union, List, Optional
-import logging
+from app.modules.configs.logging_config import get_logger
 from app.modules.configs.database import (
     get_channel_url,
-    get_db_session,
     get_channel_name,
     add_message,
     add_new_chat,
@@ -10,44 +9,97 @@ from app.modules.configs.database import (
 )
 from app.modules.configs.db import get_db_manager
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def get_channel_collection(channel_id: int) -> str:
-    collection = None
-    for session in get_db_session():
-        collection = get_channel_url(session=session, channel_id=channel_id).split("/")[-1]
-    print(collection + "loaded")
-    return collection
+    """
+    Get collection name for a channel.
+    
+    Args:
+        channel_id: Channel ID
+        
+    Returns:
+        Collection name (last part of channel URL)
+    """
+    try:
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            channel_url = get_channel_url(session=session, channel_id=channel_id)
+            if not channel_url:
+                logger.warning(f"Channel URL not found for channel {channel_id}")
+                return ""
+            collection = channel_url.split("/")[-1]
+            logger.debug(f"Collection '{collection}' loaded for channel {channel_id}")
+            return collection
+    except Exception as e:
+        logger.error(f"Error getting collection for channel {channel_id}: {str(e)}", exc_info=True)
+        raise
 
 
 def get_channel(channel_id: int) -> str:
-    channel_name = None
-    for session in get_db_session():
-        channel_name = get_channel_name(session, channel_id)
-    return channel_name
+    """
+    Get channel name by channel ID.
+    
+    Args:
+        channel_id: Channel ID
+        
+    Returns:
+        Channel name
+    """
+    try:
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            channel_name = get_channel_name(session, channel_id)
+            if not channel_name:
+                logger.warning(f"Channel name not found for channel {channel_id}")
+                return ""
+            return channel_name
+    except Exception as e:
+        logger.error(f"Error getting channel name for channel {channel_id}: {str(e)}", exc_info=True)
+        raise
 
 
 def add_message_text(
     channel_id: int, chat_id: int, msg: str, msgtype: int, docs: List = None
-) -> int:
-    id = None
-    docs_dict = None
-    for session in get_db_session():
-        if docs:
-            docs = [
-                {
-                    "start": doc["start"] ,
-                    "end": doc["end"],
-                    "title": doc["title"],
-                    "video_id": doc["video_id"] if doc.get("video_id") else "" ,
+) -> Optional[int]:
+    """
+    Add a message to a chat conversation.
+    
+    Args:
+        channel_id: Channel ID
+        chat_id: Chat ID
+        msg: Message text
+        msgtype: Message type (1 for user, 2 for bot)
+        docs: Optional list of document metadata
+        
+    Returns:
+        Message ID if successful, None otherwise
+    """
+    try:
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            docs_dict = None
+            if docs:
+                docs_dict = {
+                    "metadata": [
+                        {
+                            "start": doc["start"],
+                            "end": doc["end"],
+                            "title": doc["title"],
+                            "video_id": doc.get("video_id", ""),
+                        }
+                        for doc in docs
+                    ]
                 }
-                for doc in docs
-            ]
-            docs_dict = {"metadata": docs}
-            print(docs)
-        id = add_message(session, channel_id, chat_id, msgtype, msg, docs_dict)
-    return id
+                logger.debug(f"Adding message with {len(docs)} document references")
+            
+            message_id = add_message(session, channel_id, chat_id, msgtype, msg, docs_dict)
+            logger.info(f"Successfully added message {message_id} to chat {chat_id} in channel {channel_id}")
+            return message_id
+    except Exception as e:
+        logger.error(f"Error adding message to chat {chat_id} in channel {channel_id}: {str(e)}", exc_info=True)
+        return None
 
 
 def add_chat(channel_id: int) -> Optional[int]:
@@ -75,8 +127,19 @@ def add_chat(channel_id: int) -> Optional[int]:
 
 
 def update_chat_label_display(channel_id: int, chat_id: int, label: str) -> None:
+    """
+    Update the display label for a chat.
+    
+    Args:
+        channel_id: Channel ID
+        chat_id: Chat ID
+        label: New label (truncated to 20 characters)
+    """
     try:
-        for session in get_db_session():
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
             update_chat_label(session, channel_id, chat_id, label[:20])
+            logger.info(f"Successfully updated chat label for chat {chat_id} in channel {channel_id}")
     except Exception as e:
-        print(f"Error: Unable to update chat label {e.__str__()}")
+        logger.error(f"Error updating chat label for chat {chat_id} in channel {channel_id}: {str(e)}", exc_info=True)
+        raise

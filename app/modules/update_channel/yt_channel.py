@@ -1,5 +1,5 @@
 from typing import Union, Tuple, List, Dict, Optional
-import logging
+from app.modules.configs.logging_config import get_logger
 import yt_dlp
 from app.modules.update_channel.YoutubeChannelScraper import YouTubeChannelScraper
 from app.modules.configs.database import (
@@ -11,7 +11,7 @@ from app.modules.configs.database import (
 )
 from app.modules.configs.db import get_db_manager
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 def get_channel_avatar_url(channel_url):
     ydl_opts = {

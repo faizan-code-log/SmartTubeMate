@@ -11,7 +11,7 @@ A production-ready, plug-and-play LLM model manager with:
 """
 
 import os
-import logging
+from app.modules.configs.logging_config import get_logger
 import threading
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any, Literal, Protocol
@@ -26,7 +26,7 @@ from app.modules.configs.APIKeyManager import GenericAPISettings
 load_dotenv()
 
 # Configure logging
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class LLMProvider(str, Enum):

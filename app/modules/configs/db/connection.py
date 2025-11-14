@@ -10,7 +10,7 @@ Production-ready database connection management with:
 """
 
 import os
-import logging
+from app.modules.configs.logging_config import get_logger
 import time
 from contextlib import contextmanager
 from typing import Generator, Optional
@@ -24,7 +24,7 @@ from sqlalchemy.exc import OperationalError, DisconnectionError
 
 from app.config import dbConnection
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class DatabaseConfig:

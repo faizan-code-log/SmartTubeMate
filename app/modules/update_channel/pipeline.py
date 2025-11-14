@@ -9,11 +9,11 @@ from app.modules.configs.database import (
 )
 from app.modules.configs.db import get_db_manager
 from app.config import TRANSCRIPT_DIR
-import logging
+from app.modules.configs.logging_config import get_logger
 import os
 
 # Configure logging
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # Status codes from database
 STATUS_DOWNLOAD = 1      # Video needs to be downloaded

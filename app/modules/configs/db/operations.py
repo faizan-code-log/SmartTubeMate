@@ -5,7 +5,7 @@ All database CRUD operations with proper error handling and transaction manageme
 """
 
 import datetime
-import logging
+from app.modules.configs.logging_config import get_logger
 from typing import List, Dict, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -20,7 +20,7 @@ from app.modules.configs.db.models import (
     Conversation,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 # ==================== INGESTED OPERATIONS ====================

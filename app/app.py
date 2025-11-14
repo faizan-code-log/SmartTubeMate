@@ -2,11 +2,15 @@ import debugpy
 debugpy.listen(("0.0.0.0", 5678))
 print("🔍 Waiting for debugger attach...")
 import uvicorn
-import logging
 import datetime
+import json
 from typing import Literal, Tuple, List
-from fastapi import FastAPI, HTTPException, BackgroundTasks
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+# Initialize centralized logging (must be imported before other modules)
+from app.modules.configs.logging_config import get_logger
+import logging
 from app.modules.update_channel.pipeline import pipeline
 from app.modules.chat.chatbot import Chatbot
 from app.modules.chat.utils import add_message_text, add_chat, update_chat_label_display
@@ -19,13 +23,10 @@ from app.modules.update_channel.yt_channel import (
 from app.modules.utils import stringify_searched_docs, pretty_print_docs
 from app.utils import get_llm_response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import WebSocket, WebSocketDisconnect
 
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-logging.getLogger("watchfiles.main").setLevel(logging.ERROR)
+# Get logger for this module
+logger = get_logger(__name__)
 
 app = FastAPI()
 app.add_middleware(
@@ -231,13 +232,41 @@ async def get_job_status(job_id: str):
 
 @app.post("/load_channel")
 async def loadChannel(channel_id: int):
+    """
+    Load/switch to a channel for chatting.
+    
+    Args:
+        channel_id: Channel ID to load
+        
+    Returns:
+        JSONResponse with status
+    """
     try:
         global chatbot
-        chatbot = Chatbot(channel_id)
-        return JSONResponse(content={"status": "success"}, status_code=200)
+        
+        # Initialize chatbot if not already initialized (one-time)
+        if chatbot is None:
+            logger.info("Initializing chatbot (first time)...")
+            chatbot = Chatbot()
+        
+        # Load channel-specific resources
+        chatbot.load_channel(channel_id)
+        
+        logger.info(f"Successfully loaded channel {channel_id}")
+        return JSONResponse(
+            content={
+                "status": "success",
+                "channel_id": channel_id,
+                "message": "Channel loaded successfully"
+            },
+            status_code=200
+        )
     except Exception as e:
-        print(e)
-        return HTTPException(detail="Failed to load channel", status_code=500)
+        logger.error(f"Error loading channel {channel_id}: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to load channel {channel_id}: {str(e)}"
+        )
 
 
 @app.get("/channels/{channel_id}/chats")
@@ -351,86 +380,120 @@ async def getConversation(channel_id: int, chat_id: int):
             detail=f"Failed to load conversation: {str(e)}"
         )
 
-
-# @app.post("/channels/{channel_id}/chats/{chat_id}/query")
-# async def chat(query: str, channel_id: int, chat_id: int):
-#     try:
-#         messages = get_conversation(channel_id, chat_id)
-#         add_message_text(channel_id, chat_id, query, 1)
-#         answer, docs_metadata = chatbot.chat(input_query=query)
-#         add_message_text(channel_id, chat_id, answer, 2)
-#         if messages is None or messages == [] or messages == [None]:
-#             label = get_llm_response(query)
-#             update_chat_label_display(channel_id, chat_id, label)
-
-#         return JSONResponse(
-#             content={"response": answer, "metadata": docs_metadata}, status_code=200
-#         )
-#     except Exception as e:
-#         print(e)
-#         return HTTPException(detail=f"error: {str(e)}", status_code=500)
-
-
-@app.websocket("/ws/chat/{channel_id}/{chat_id}")
-async def websocket_endpoint(websocket: WebSocket, channel_id: int, chat_id: int):
-
-    await websocket.accept()
+@app.post("/chat/{channel_id}/{chat_id}/stream")
+async def stream_chat_response(
+    channel_id: int,
+    chat_id: int,
+    request: Request,
+):
+    """
+    Stream chat response using Server-Sent Events (SSE).
+    
+    More scalable than WebSockets for one-way streaming:
+    - No persistent connection overhead
+    - Automatic reconnection handling
+    - Simpler client implementation
+    - Better for HTTP/2 multiplexing
+    
+    Args:
+        channel_id: Channel ID
+        chat_id: Chat ID
+        request: FastAPI request object (contains query in body)
+        
+    Returns:
+        StreamingResponse with text/event-stream content type
+    """
     try:
-        while True:
-            print("Recieving text for input...")
-            data = await websocket.receive_text()
-            query = data
+        # Get query from request body
+        body = await request.json()
+        query = body.get("query", "").strip()
+        
+        if not query:
+            raise HTTPException(status_code=400, detail="Query is required")
+        
+        # Ensure chatbot is initialized and channel is loaded
+        global chatbot, conversation
+        if chatbot is None:
+            chatbot = Chatbot()
+        
+        if chatbot.channel_id != channel_id:
+            chatbot.load_channel(channel_id)
+        
+        #TODO: This hits db for all conversations for each query which is not efficient and should be optimized.
+        # Instead it should be in alternate way rather than hiting db, its used is only to check if the chat is new or not.
+        conversation = get_conversation(channel_id, chat_id)
+        
+        async def generate_response():
+            """Generator function for SSE streaming."""
             answer = ""
-
-            # Start generating the response in chunks
-            docs = chatbot.get_ordered_docs(query)
-            docs_str = stringify_searched_docs(docs)
-            docs_metadata = [doc.metadata for doc in docs]
-            print(docs_str)
-            # Send documents metadata first as JSON to the WebSocket client
-            await websocket.send_json(
-                {
-                    "status": "success",
-                    "metadata": docs_metadata,
-                }
-            )
-            # Start sending the streaming response to the client
-            async for chunk in chatbot.chain.astream(
-                {
-                    "date": datetime.datetime.today().strftime('%Y-%m-%d'),
-                    "context": docs_str,
-                    "query": query
-                }
-            ):  
-                for char in chunk:
-                    # Send each chunk to the WebSocket client
-                    answer += char
-                    await websocket.send_text(char)
-
-            await websocket.send_text("[End of Response]")
-
+            docs_metadata = []
+            
             try:
-                print("Storing the query, response in db...")
-                add_message_text(channel_id, chat_id, query, 1)
-                add_message_text(channel_id, chat_id, answer, 2, docs_metadata)
-                if conversation is None or conversation == [] or conversation == [None]:
-                    label = get_llm_response(query)
-                    update_chat_label_display(channel_id, chat_id, label)
+                # Retrieve relevant documents
+                logger.info(f"Retrieving documents for query: {query[:50]}...")
+                docs = chatbot.get_ordered_docs(query)
+                docs_str = stringify_searched_docs(docs)
+                docs_metadata = [doc.metadata for doc in docs]
+                
+                # Send metadata as SSE event
+                yield f"event: metadata\n"
+                yield f"data: {json.dumps({'status': 'success', 'metadata': docs_metadata})}\n\n"
+                
+                # Stream LLM response
+                logger.info(f"Streaming response for channel {channel_id}, chat {chat_id}")
+                async for chunk in chatbot.chain.astream(
+                    {
+                        "date": datetime.datetime.today().strftime('%Y-%m-%d'),
+                        "context": docs_str,
+                        "query": query
+                    }
+                ):
+                    for char in chunk:
+                        answer += char
+                        # Send each character as SSE data
+                        yield f"data: {json.dumps({'token': char})}\n\n"
+                
+                # Send completion event
+                yield f"event: complete\n"
+                yield f"data: {json.dumps({'status': 'complete'})}\n\n"
+                
+                # Save to database in background (non-blocking)
+                try:
+                    add_message_text(channel_id, chat_id, query, 1)
+                    add_message_text(channel_id, chat_id, answer, 2, docs_metadata)
+                    
+                    # Generate label if this is first message
+                    if conversation is None or conversation == [] or conversation == [None]:
+                        label = get_llm_response(query)
+                        update_chat_label_display(channel_id, chat_id, label)
+                    
+                    logger.info(f"Successfully saved conversation for channel {channel_id}, chat {chat_id}")
+                except Exception as db_error:
+                    logger.error(f"Error saving to database: {str(db_error)}", exc_info=True)
+                    # Don't fail the stream if DB save fails
+                    yield f"event: error\n"
+                    yield f"data: {json.dumps({'error': 'Failed to save to database'})}\n\n"
+                
             except Exception as e:
-                print("Error in saving the response: " + e.__str__())
-                break
-
-            print("Connection Closed..")
-
-    except WebSocketDisconnect:
-        print(f"Client disconnected from {channel_id}/{chat_id}")
-        logger.info(f"Client disconnected from {channel_id}/{chat_id}")
+                logger.error(f"Error in streaming response: {str(e)}", exc_info=True)
+                yield f"event: error\n"
+                yield f"data: {json.dumps({'error': str(e)})}\n\n"
+        
+        return StreamingResponse(
+            generate_response(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",  # Disable buffering in nginx
+            }
+        )
+        
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f"Error in querying {channel_id}/{chat_id}: ", e.__str__())
-        logger.info(f"Error in querying {channel_id}/{chat_id}: ", e.__str__())
-    finally:
-        await websocket.close()
-
-
-# if __name__ == "__main__":
-#     uvicorn.run("app:app", host="localhost", port=8000)
+        logger.error(f"Error in stream_chat_response: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to stream response: {str(e)}"
+        )

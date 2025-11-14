@@ -9,9 +9,9 @@ import asyncio
 from datetime import datetime
 from typing import Dict, Optional, Callable, Any
 from enum import Enum
-import logging
+from app.modules.configs.logging_config import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class JobStatus(str, Enum):

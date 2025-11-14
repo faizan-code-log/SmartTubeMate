@@ -1,6 +1,5 @@
 from fileinput import filename
 from faster_whisper import WhisperModel
-import logging
 import os
 import json
 from typing import Any, Dict
@@ -12,12 +11,9 @@ from app.modules.configs.database import (
     update_ingested_status,
     get_publish_date,
 )
+from app.modules.configs.logging_config import get_logger
 
-logging.basicConfig(
-    filename="./app/logs/myapp.log",
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
+logger = get_logger(__name__)
 
 
 def aggregateSegments(segments: Iterable, file_content: Dict[str, Any], duration: float):
@@ -55,8 +51,9 @@ def transcribe_video(video_url: str) -> str:
             file_content["title"] = video_title
             file_content["upload_date"] = upload_date.strftime("%Y-%m-%d")
         except Exception as e:
-            logging.error(
-                f"Exception getting video title from database of video: {video_url}"
+            logger.error(
+                f"Exception getting video title from database of video: {video_url}",
+                exc_info=True
             )
             return None
 
@@ -74,8 +71,8 @@ def transcribe_video(video_url: str) -> str:
             filename = f"{video_id}.{ext}"
             break
     
-    if not os.path.exists(found_path):
-        logging.error(f"Audio file path not exists: {found_path}")
+    if not found_path or not os.path.exists(found_path):
+        logger.error(f"Audio file path not exists: {found_path}")
         return None
 
     print(found_path)
@@ -94,8 +91,8 @@ def transcribe_video(video_url: str) -> str:
 
     except Exception as e:
         print(f"Error while transcripting {filename}")
-        logging.error(f"Error on {filename} transcription - Error: {e.__str__()}")
+        logger.error(f"Error on {filename} transcription - Error: {e.__str__()}", exc_info=True)
         return None
 
-    logging.info(f"Transcription of {filename} saved to: {text_output_path}")
+    logger.info(f"Transcription of {filename} saved to: {text_output_path}")
     return text_output_path
