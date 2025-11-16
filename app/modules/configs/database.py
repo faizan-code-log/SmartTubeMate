@@ -40,6 +40,7 @@ from app.modules.configs.db.operations import (
     update_chat_label,
     add_message,
     get_a_conversation,
+    is_chat_new,
 )
 
 # Backward compatibility exports
@@ -88,6 +89,7 @@ __all__ = [
     "update_chat_label",
     "add_message",
     "get_a_conversation",
+    "is_chat_new",
 ]
 
 # Handle backward compatibility for add_message

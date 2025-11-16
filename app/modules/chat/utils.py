@@ -6,6 +6,7 @@ from app.modules.configs.database import (
     add_message,
     add_new_chat,
     update_chat_label,
+    is_chat_new,
 )
 from app.modules.configs.db import get_db_manager
 
@@ -143,3 +144,30 @@ def update_chat_label_display(channel_id: int, chat_id: int, label: str) -> None
     except Exception as e:
         logger.error(f"Error updating chat label for chat {chat_id} in channel {channel_id}: {str(e)}", exc_info=True)
         raise
+
+
+def is_new_chat(channel_id: int, chat_id: int) -> bool:
+    """
+    Check if a chat is new (has no messages).
+    
+    This reads the isNew flag from the chat table, which is much more efficient
+    than querying the conversation table. The flag is automatically set to False
+    when the first message is added.
+    
+    Args:
+        channel_id: Channel ID
+        chat_id: Chat ID
+        
+    Returns:
+        True if chat is new (has no messages), False otherwise
+    """
+    try:
+        db_manager = get_db_manager()
+        with db_manager.session_scope() as session:
+            is_new = is_chat_new(session, channel_id, chat_id)
+            logger.debug(f"Chat {chat_id} in channel {channel_id} isNew={is_new}")
+            return is_new
+    except Exception as e:
+        logger.error(f"Error checking if chat is new: {str(e)}", exc_info=True)
+        # Default to False (not new) on error to avoid generating labels unnecessarily
+        return False

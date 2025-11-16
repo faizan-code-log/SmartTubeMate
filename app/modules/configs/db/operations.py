@@ -207,9 +207,9 @@ def add_new_channel(
     """
     try:
         yt_channel = YtChannel(
-            url=url,
-            name=channel_name,
-            profileImg=channel_profile_url
+            channelUrl=url,
+            channelName=channel_name,
+            profile=channel_profile_url
         )
         
         session.add(yt_channel)
@@ -306,6 +306,9 @@ def add_new_chat(session: Session, channel_id: int, preview_text: str = "New Cha
     """
     Add a new chat session.
     
+    New chats are created with isNew=True, which will be set to False
+    when the first message is added.
+    
     Args:
         session: Database session
         channel_id: Channel ID
@@ -317,7 +320,8 @@ def add_new_chat(session: Session, channel_id: int, preview_text: str = "New Cha
     try:
         yt_chat = Chat(
             channelId=channel_id,
-            previewText=preview_text
+            previewText=preview_text,
+            isNew=True  # New chat starts as new
         )
         
         session.add(yt_chat)
@@ -325,7 +329,7 @@ def add_new_chat(session: Session, channel_id: int, preview_text: str = "New Cha
         session.refresh(yt_chat)
         session.commit()
         
-        logger.info(f"Added new chat for channel {channel_id} (ID: {yt_chat.id})")
+        logger.info(f"Added new chat for channel {channel_id} (ID: {yt_chat.id}, isNew=True)")
         return yt_chat.id
         
     except SQLAlchemyError as e:
@@ -353,7 +357,8 @@ def get_chats(session: Session, channel_id: int) -> List[Dict]:
         return [
             {
                 "id": chat.id,
-                "previewText": chat.previewText
+                "previewText": chat.previewText,
+                "isNew": chat.isNew
             }
             for chat in chats
         ]
@@ -402,6 +407,41 @@ def update_chat_label(
         raise
 
 
+def is_chat_new(session: Session, channel_id: int, chat_id: int) -> bool:
+    """
+    Check if a chat is new (has no messages).
+    
+    This is a lightweight operation that reads the isNew flag from the chat table,
+    avoiding any queries to the conversation table.
+    
+    Args:
+        session: Database session
+        channel_id: Channel ID
+        chat_id: Chat ID
+    
+    Returns:
+        True if chat is new (has no messages), False otherwise
+    """
+    try:
+        result = session.execute(
+            select(Chat.isNew).where(
+                (Chat.channelId == channel_id) &
+                (Chat.id == chat_id)
+            )
+        )
+        is_new = result.scalar_one_or_none()
+        
+        # If chat doesn't exist, return False (not new)
+        if is_new is None:
+            logger.warning(f"Chat not found: channel {channel_id}, chat {chat_id}")
+            return False
+        
+        return bool(is_new)
+    except SQLAlchemyError as e:
+        logger.error(f"Error checking if chat is new: {str(e)}")
+        raise
+
+
 # ==================== CONVERSATION OPERATIONS ====================
 
 def add_message(
@@ -415,6 +455,8 @@ def add_message(
     """
     Add a new conversation message.
     
+    When the first message is added, the chat's isNew flag is set to False.
+    
     Args:
         session: Database session
         channel_id: Channel ID
@@ -427,6 +469,15 @@ def add_message(
         Message ID
     """
     try:
+        # Check if this is the first message (chat is new)
+        chat_obj = session.query(Chat).filter_by(
+            channelId=channel_id,
+            id=chat_id
+        ).first()
+        
+        # If chat is new, mark it as not new after adding first message
+        is_first_message = chat_obj and chat_obj.isNew
+        
         message = Conversation(
             channelId=channel_id,
             chatId=chat_id,
@@ -436,12 +487,31 @@ def add_message(
         )
         
         session.add(message)
-        session.flush()
-        session.refresh(message)
+        session.flush()  # Trigger generates the ID here (BEFORE INSERT trigger)
+        
+        # The database trigger sets the ID during flush, but SQLAlchemy refresh() fails
+        # Query the max ID for this chat to get the trigger-generated ID
+        from sqlalchemy import func
+        result = session.execute(
+            select(func.max(Conversation.id)).where(
+                (Conversation.channelId == channel_id) &
+                (Conversation.chatId == chat_id)
+            )
+        )
+        message_id = result.scalar()
+        
+        if not message_id:
+            raise SQLAlchemyError("Could not retrieve message ID after insert - trigger may have failed")
+        
+        # Update chat state if this is the first message
+        if is_first_message:
+            chat_obj.isNew = False
+            logger.debug(f"Marked chat {chat_id} of channel {channel_id} as not new (first message added)")
+        
         session.commit()
         
-        logger.debug(f"Added message to chat {chat_id} of channel {channel_id} (ID: {message.id})")
-        return message.id
+        logger.debug(f"Added message to chat {chat_id} of channel {channel_id} (ID: {message_id})")
+        return message_id
         
     except SQLAlchemyError as e:
         session.rollback()
