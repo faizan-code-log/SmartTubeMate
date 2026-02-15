@@ -173,40 +173,36 @@ def get_all_channels() -> List[Dict]:
         raise Exception(f"Unable to load channels: {str(e)}") from e
 
 
-def get_all_chats(channel_id: int) -> List[Dict]:
+def get_all_chats(limit: Optional[int] = None) -> List[Dict]:
     """
-    Get all chats for a channel.
+    Get all chats (channel-agnostic).
     
     Args:
-        channel_id: Channel ID
+        limit: Optional maximum number of chats to return
         
     Returns:
-        List of chat dictionaries with keys: id, previewText
-        
-    Raises:
-        Exception: If database query fails
+        List of chat dictionaries
     """
     try:
         db_manager = get_db_manager()
         with db_manager.session_scope() as session:
-            result = get_chats(session, channel_id)
-            logger.info(f"Retrieved {len(result) if result else 0} chats for channel {channel_id}")
+            result = get_chats(session, limit=limit)
+            logger.info(f"Retrieved {len(result) if result else 0} chats")
             return result or []
     except Exception as e:
-        logger.error(f"Error retrieving chats for channel {channel_id}: {str(e)}", exc_info=True)
+        logger.error(f"Error retrieving chats: {str(e)}", exc_info=True)
         raise Exception(f"Unable to load chats: {str(e)}") from e
 
 
-def get_conversation(channel_id: int, chat_id: int) -> List[Dict]:
+def get_conversation(chat_id: int) -> List[Dict]:
     """
     Get conversation messages for a chat.
     
     Args:
-        channel_id: Channel ID
         chat_id: Chat ID
         
     Returns:
-        List of message dictionaries with keys: id, msgType, msgText, metadata
+        List of grouped message dictionaries (parent prompt + channel responses)
         
     Raises:
         Exception: If database query fails
@@ -214,9 +210,9 @@ def get_conversation(channel_id: int, chat_id: int) -> List[Dict]:
     try:
         db_manager = get_db_manager()
         with db_manager.session_scope() as session:
-            result = get_a_conversation(session, channel_id, chat_id)
-            logger.info(f"Retrieved {len(result) if result else 0} messages for chat {chat_id} in channel {channel_id}")
+            result = get_a_conversation(session, chat_id)
+            logger.info(f"Retrieved {len(result) if result else 0} grouped messages for chat {chat_id}")
             return result or []
     except Exception as e:
-        logger.error(f"Error retrieving conversation for channel {channel_id}, chat {chat_id}: {str(e)}", exc_info=True)
+        logger.error(f"Error retrieving conversation for chat {chat_id}: {str(e)}", exc_info=True)
         raise Exception(f"Unable to get conversation: {str(e)}") from e

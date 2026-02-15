@@ -1,5 +1,5 @@
 from operator import itemgetter
-from typing import Literal, List, Optional, Union, Any
+from typing import Literal, List, Optional, Union, Any, Dict
 from dotenv import load_dotenv
 from langchain_core.documents import Document
 from langchain.prompts import ChatPromptTemplate
@@ -13,7 +13,6 @@ from app.modules.models.llm_model import LLMModelManager
 from app.modules.models.embedding_model import EmbeddingLoader
 from app.modules.chat.prompt import chat_prompt
 from app.modules.utils import get_splitter, get_vector_store
-from app.modules.chat.utils import get_channel_collection
 from app.modules.configs.logging_config import get_logger
 
 load_dotenv(override=True)
@@ -54,15 +53,14 @@ class Chatbot:
         self.redundant_filter = EmbeddingsRedundantFilter(embeddings=self.embeddings)
         self.relevant_filter = EmbeddingsFilter(
             embeddings=self.embeddings,
-            similarity_threshold=0.76
+            similarity_threshold=0.60
         )
         self.pipeline_compressor = DocumentCompressorPipeline(
             transformers=[self.splitter, self.redundant_filter, self.relevant_filter]
         )
         
-        self.channel_id: Optional[int] = None
-        self.collection_name: Optional[str] = None
-        self.retriever: Optional[Union[Any, ContextualCompressionRetriever]] = None
+        self.vector_store = get_vector_store()
+        self.default_channel_ids: List[int] = []
         
         logger.info("Shared chatbot resources initialized")
     
@@ -84,28 +82,22 @@ class Chatbot:
         logger.info(f"Loading channel-specific resources for channel {channel_id}...")
         
         try:
-            self.channel_id = channel_id
-            self.collection_name = get_channel_collection(channel_id)
-            
-            if not self.collection_name:
-                raise ValueError(f"Collection name not found for channel {channel_id}")
-            
-            self.retriever = self._create_retriever(
-                collection_name=self.collection_name,
-                retriever_type=retriever_type
-            )
-            
-            logger.info(f"Channel {channel_id} loaded successfully")
+            self._validate_channel_id(channel_id)
+            self.default_channel_ids = [channel_id]
+            logger.info(f"Default channel set to {channel_id}")
         except Exception as e:
             logger.error(f"Failed to load channel {channel_id}: {str(e)}", exc_info=True)
-            self.channel_id = None
-            self.collection_name = None
-            self.retriever = None
+            self.default_channel_ids = []
             raise RuntimeError(f"Failed to load channel {channel_id}: {str(e)}") from e
+
+    @staticmethod
+    def _validate_channel_id(channel_id: int) -> None:
+        if not isinstance(channel_id, int) or channel_id <= 0:
+            raise ValueError(f"Invalid channel_id: {channel_id}. Must be a positive integer.")
 
     def _create_retriever(
         self,
-        collection_name: str,
+        channel_ids: List[int],
         k: int = 10,
         retriever_type: Literal["vector", "compressed"] = "compressed",
     ) -> Union[Any, ContextualCompressionRetriever]:
@@ -113,7 +105,7 @@ class Chatbot:
         Create retriever for a channel.
         
         Args:
-            collection_name: Vector store collection name
+            channel_ids: Channel IDs used for scoping search/filter
             k: Number of documents to retrieve
             retriever_type: Type of retriever ("vector" or "compressed")
             
@@ -121,20 +113,27 @@ class Chatbot:
             Retriever instance
             
         Raises:
-            ValueError: If collection_name is empty or retriever_type is invalid
+            ValueError: If retriever_type is invalid
             RuntimeError: If vector store or retriever creation fails
         """
-        if not collection_name or not isinstance(collection_name, str):
-            raise ValueError(f"Invalid collection_name: {collection_name}")
-        
+        if not channel_ids:
+            raise ValueError("channel_ids must contain at least one ID")
+        for cid in channel_ids:
+            self._validate_channel_id(cid)
+
         if retriever_type not in ("vector", "compressed"):
             raise ValueError(f"Invalid retriever_type: {retriever_type}. Must be 'vector' or 'compressed'")
         
         try:
-            vector_store = get_vector_store(collection_name)
+            filter_clause = self._build_filter(channel_ids)
+            search_kwargs = {
+                "k": k,
+                "filter": filter_clause,
+            }
+            vector_store = self.vector_store
             vector_retriever = vector_store.as_retriever(
                 search_type="mmr",
-                search_kwargs={"k": k}
+                search_kwargs=search_kwargs
             )
             
             compression_retriever = ContextualCompressionRetriever(
@@ -148,34 +147,90 @@ class Chatbot:
                 case "compressed":
                     return compression_retriever
         except Exception as e:
-            logger.error(f"Failed to create retriever for collection {collection_name}: {str(e)}", exc_info=True)
+            logger.error(f"Failed to create retriever for channels {channel_ids}: {str(e)}", exc_info=True)
             raise RuntimeError(f"Failed to create retriever: {str(e)}") from e
 
-    def get_ordered_docs(self, input_query: str) -> List[Document]:
+    def _build_filter(self, channel_ids: List[int]) -> Dict[str, Any]:
         """
-        Retrieve documents for a query using the current channel's retriever.
+        Build a Chroma metadata filter that matches any of the requested channel IDs.
+        Handles both integer and string representations since legacy data may
+        have stored channel identifiers as strings.
+        """
+        if not channel_ids:
+            raise ValueError("channel_ids must contain at least one ID")
+        
+        clauses = []
+        for cid in channel_ids:
+            clauses.append({"channel_id": cid})
+            clauses.append({"channel_id": str(cid)})
+        
+        if len(clauses) == 1:
+            return clauses[0]
+        
+        return {"$or": clauses}
+
+    def get_ordered_docs(
+        self,
+        input_query: str,
+        channel_ids: Optional[List[int]] = None,
+        k_per_channel: int = 5,
+        retriever_type: Literal["vector", "compressed"] = "compressed",
+    ) -> Dict[int, List[Document]]:
+        """
+        Retrieve documents for a query, grouped by channel.
         
         Args:
+            channel_ids: List of channel IDs to include (defaults to previously loaded channel)
+            k_per_channel: Max number of docs to keep per channel
+            retriever_type: Retriever variant to use
             input_query: User query string
             
         Returns:
-            List of relevant documents
-            
-        Raises:
-            ValueError: If no channel is loaded or input_query is empty
-            RuntimeError: If document retrieval fails
+            Dict[channel_id, List[Document]]
         """
-        if self.retriever is None:
-            raise ValueError("No channel loaded. Call load_channel() first.")
-        
         if not input_query or not isinstance(input_query, str) or not input_query.strip():
             raise ValueError("input_query must be a non-empty string")
         
+        target_channels = channel_ids or self.default_channel_ids
+        if not target_channels:
+            raise ValueError("channel_ids must be provided or load_channel() must be called first.")
+
+        unique_channels: List[int] = []
+        seen = set()
+        for cid in target_channels:
+            if cid not in seen:
+                self._validate_channel_id(cid)
+                unique_channels.append(cid)
+                seen.add(cid)
+        
         try:
-            logger.debug(f"Retrieving docs for query: {input_query[:50]}...")
-            docs = self.retriever.invoke(input=input_query)
-            logger.debug(f"Retrieved {len(docs)} documents")
-            return docs
+            total_k = max(k_per_channel * len(unique_channels), len(unique_channels))
+            retriever = self._create_retriever(
+                channel_ids=unique_channels,
+                k=total_k,
+                retriever_type=retriever_type,
+            )
+            logger.debug(
+                "Retrieving docs for query: %s... (channels=%s, total_k=%s)",
+                input_query[:50],
+                unique_channels,
+                total_k,
+            )
+            docs = retriever.invoke(input=input_query)
+            grouped: Dict[int, List[Document]] = {cid: [] for cid in unique_channels}
+            for doc in docs:
+                doc_channel = doc.metadata.get("channel_id")
+                if doc_channel not in grouped:
+                    continue
+                channel_docs = grouped[doc_channel]
+                if len(channel_docs) >= k_per_channel:
+                    continue
+                channel_docs.append(doc)
+            return grouped
         except Exception as e:
             logger.error(f"Failed to retrieve documents for query: {str(e)}", exc_info=True)
             raise RuntimeError(f"Failed to retrieve documents: {str(e)}") from e
+
+    def is_channel_loaded(self, channel_id: int) -> bool:
+        """Check if the default loaded channel matches."""
+        return self.default_channel_ids == [channel_id]

@@ -4,16 +4,19 @@ print("🔍 Waiting for debugger attach...")
 import uvicorn
 import datetime
 import json
-from typing import Literal, Tuple, List
+from json import JSONDecodeError
+import asyncio
+from typing import Literal, List, Dict, Any, Optional
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 # Initialize centralized logging (must be imported before other modules)
 from app.modules.configs.logging_config import get_logger
-import logging
-from app.modules.update_channel.pipeline import pipeline
 from app.modules.chat.chatbot import Chatbot
-from app.modules.chat.utils import add_message_text, add_chat, update_chat_label_display, is_new_chat
+from app.modules.chat.utils import (
+    add_chat,
+    is_new_chat,
+)
 from app.modules.update_channel.yt_channel import (
     add_channel,
     get_all_channels,
@@ -21,7 +24,12 @@ from app.modules.update_channel.yt_channel import (
     get_conversation,
 )
 from app.modules.utils import stringify_searched_docs, pretty_print_docs
-from app.utils import get_llm_response
+from app.utils import (
+    parse_stream_request,
+    init_answer_container,
+    record_user_prompt,
+    persist_stream_results,
+)
 from fastapi.middleware.cors import CORSMiddleware
 
 
@@ -269,45 +277,41 @@ async def loadChannel(channel_id: int):
         )
 
 
-@app.get("/channels/{channel_id}/chats")
-async def listChats(channel_id: int):
-    """
-    Get all chats for a channel.
-    
-    Args:
-        channel_id: Channel ID
-        
-    Returns:
-        JSONResponse with list of chats or error message
-    """
+def _build_chats_response(limit: Optional[int] = None) -> JSONResponse:
     try:
-        chats = get_all_chats(channel_id)
-        
-        if chats is None:
-            logger.warning(f"No chats found for channel {channel_id}")
-            return JSONResponse(
-                content={
-                    "status": "success",
-                    "Chats": [],
-                    "message": f"No chats found for channel {channel_id}"
-                },
-                status_code=200,
-            )
-        
-        logger.info(f"Successfully retrieved {len(chats)} chats for channel {channel_id}")
+        chats = get_all_chats(limit=limit)
+        logger.info("Retrieved %s chats (limit=%s)", len(chats) if chats else 0, limit)
         return JSONResponse(
             content={
                 "status": "success",
-                "Chats": chats,
+                "Chats": chats or [],
             },
             status_code=200,
         )
     except Exception as e:
-        logger.error(f"Error loading chats for channel {channel_id}: {str(e)}", exc_info=True)
+        logger.error(f"Error loading chats: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to load chats for channel {channel_id}: {str(e)}"
+            detail=f"Failed to load chats: {str(e)}"
         )
+
+
+@app.get("/chats")
+async def listChats(limit: int = 50):
+    """
+    Get recent chats (channel-agnostic).
+    """
+    return _build_chats_response(limit=limit)
+
+
+@app.get("/channels/{channel_id}/chats")
+async def listChatsLegacy(channel_id: int, limit: int = 50):
+    """
+    Legacy endpoint preserved for backward compatibility.
+    Channel ID is ignored because chats are now channel-agnostic.
+    """
+    logger.warning("Deprecated endpoint /channels/%s/chats called; returning global chat list", channel_id)
+    return _build_chats_response(limit=limit)
 
 
 @app.post("/channels/{channel_id}/add_chat")
@@ -350,13 +354,12 @@ async def addChat(channel_id: int):
         )
 
 
-@app.get("/channel/{channel_id}/chat/{chat_id}")
-async def getConversation(channel_id: int, chat_id: int):
+@app.get("/chat/{chat_id}")
+async def getConversation(chat_id: int):
     """
     Get conversation messages for a chat.
     
     Args:
-        channel_id: Channel ID
         chat_id: Chat ID
         
     Returns:
@@ -364,8 +367,8 @@ async def getConversation(channel_id: int, chat_id: int):
     """
     try:
         global conversation
-        conversation = get_conversation(channel_id, chat_id)
-        logger.info(f"Successfully retrieved {len(conversation)} messages for chat {chat_id} in channel {channel_id}")
+        conversation = get_conversation(chat_id)
+        logger.info(f"Successfully retrieved {len(conversation)} messages for chat {chat_id}")
         return JSONResponse(
             content={
                 "status": "success",
@@ -374,15 +377,14 @@ async def getConversation(channel_id: int, chat_id: int):
             status_code=200,
         )
     except Exception as e:
-        logger.error(f"Error loading conversation for channel {channel_id}, chat {chat_id}: {str(e)}", exc_info=True)
+        logger.error(f"Error loading conversation for chat {chat_id}: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=500,
             detail=f"Failed to load conversation: {str(e)}"
         )
 
-@app.post("/chat/{channel_id}/{chat_id}/stream")
+@app.post("/chat/{chat_id}/stream")
 async def stream_chat_response(
-    channel_id: int,
     chat_id: int,
     request: Request,
     background_tasks: BackgroundTasks,
@@ -390,118 +392,123 @@ async def stream_chat_response(
     """
     Stream chat response using Server-Sent Events (SSE).
     
-    More scalable than WebSockets for one-way streaming:
-    - No persistent connection overhead
-    - Automatic reconnection handling
-    - Simpler client implementation
-    - Better for HTTP/2 multiplexing
-    - Non-blocking database operations using BackgroundTasks
-    
     Args:
-        channel_id: Channel ID
         chat_id: Chat ID
-        request: FastAPI request object (contains query in body)
+        request: FastAPI request object (contains query + channel_ids in body)
         background_tasks: FastAPI background tasks for async DB operations
         
     Returns:
         StreamingResponse with text/event-stream content type
     """
     try:
-        # Get query from request body
-        body = await request.json()
-        query = body.get("query", "").strip()
+        query, unique_channel_ids = await parse_stream_request(request)
         
-        if not query:
-            raise HTTPException(status_code=400, detail="Query is required")
-        
-        # Ensure chatbot is initialized and channel is loaded
         global chatbot
         if chatbot is None:
             chatbot = Chatbot()
         
-        if chatbot.channel_id != channel_id:
-            chatbot.load_channel(channel_id)
+        answer_container = init_answer_container(unique_channel_ids)
+        was_new_chat = is_new_chat(None, chat_id)
+        parent_message_id = record_user_prompt(chat_id, query, unique_channel_ids)
         
-        # Check if chat is new (lightweight - reads isNew flag from chat table)
-        is_new = is_new_chat(channel_id, chat_id)
-        
-        # Variables to be captured by the generator and background task
-        answer_container = {"text": "", "metadata": []}
-        
-        def save_to_database():
-            """Background task to save conversation to database (non-blocking)."""
-            try:
-                logger.info(f"Starting background DB save for channel {channel_id}, chat {chat_id}")
-                
-                # Save user query
-                add_message_text(channel_id, chat_id, query, 1)
-                
-                # Save bot response with metadata
-                add_message_text(channel_id, chat_id, answer_container["text"], 2, answer_container["metadata"])
-                
-                # Generate and update label if this is first message (chat is new)
-                if is_new:
-                    try:
-                        label = get_llm_response(query)
-                        update_chat_label_display(channel_id, chat_id, label)
-                        logger.info(f"Generated and updated chat label for new chat {chat_id}")
-                    except Exception as label_error:
-                        logger.error(f"Error generating label: {str(label_error)}", exc_info=True)
-                        # Don't fail the entire save if label generation fails
-                
-                logger.info(f"Successfully saved conversation for channel {channel_id}, chat {chat_id}")
-            except Exception as db_error:
-                logger.error(f"Error saving to database in background: {str(db_error)}", exc_info=True)
-                # Background task errors are logged but don't affect the stream
-        
-        async def generate_response():
-            """Generator function for SSE streaming."""
+        async def stream_channel(
+            target_channel_id: int,
+            docs: List[Any],
+            queue: asyncio.Queue,
+        ):
+            metadata = [doc.metadata for doc in docs]
+            await queue.put(
+                {
+                    "type": "metadata",
+                    "channelId": target_channel_id,
+                    "metadata": metadata,
+                }
+            )
+            
+            docs_str = stringify_searched_docs(docs)
             answer = ""
-            docs_metadata = []
             
             try:
-                # Retrieve relevant documents
-                logger.info(f"Retrieving documents for query: {query[:50]}...")
-                docs = chatbot.get_ordered_docs(query)
-                docs_str = stringify_searched_docs(docs)
-                docs_metadata = [doc.metadata for doc in docs]
-                
-                # Store for background task
-                answer_container["metadata"] = docs_metadata
-                
-                # Send metadata as SSE event
-                yield f"event: metadata\n"
-                yield f"data: {json.dumps({'status': 'success', 'metadata': docs_metadata})}\n\n"
-                
-                # Stream LLM response
-                logger.info(f"Streaming response for channel {channel_id}, chat {chat_id}")
                 async for chunk in chatbot.chain.astream(
                     {
                         "date": datetime.datetime.today().strftime('%Y-%m-%d'),
                         "context": docs_str,
-                        "query": query
+                        "query": query,
                     }
                 ):
-                    for char in chunk:
-                        answer += char
-                        # Send each character as SSE data
-                        yield f"data: {json.dumps({'token': char})}\n\n"
+                    for token in chunk:
+                        answer += token
+                        await queue.put(
+                            {
+                                "type": "token",
+                                "channelId": target_channel_id,
+                                "token": token,
+                            }
+                        )
                 
-                # Store complete answer for background task
-                answer_container["text"] = answer
+                answer_container[target_channel_id]["text"] = answer
+                answer_container[target_channel_id]["metadata"] = metadata
                 
-                # Send completion event
-                yield f"event: complete\n"
-                yield f"data: {json.dumps({'status': 'complete'})}\n\n"
-                
-            except Exception as e:
-                logger.error(f"Error in streaming response: {str(e)}", exc_info=True)
-                yield f"event: error\n"
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
-                return
+                await queue.put(
+                    {
+                        "type": "complete",
+                        "channelId": target_channel_id,
+                        "answer": answer,
+                        "metadata": metadata,
+                    }
+                )
+            except Exception as worker_error:
+                logger.error(
+                    "Error streaming response for channel %s: %s",
+                    target_channel_id,
+                    worker_error,
+                    exc_info=True,
+                )
+                await queue.put(
+                    {
+                        "type": "error",
+                        "channelId": target_channel_id,
+                        "error": str(worker_error),
+                    }
+                )
         
-        # Schedule background task (executes after response is sent)
-        background_tasks.add_task(save_to_database)
+        async def generate_response():
+            docs_by_channel = chatbot.get_ordered_docs(query, channel_ids=unique_channel_ids)
+            
+            queue: asyncio.Queue = asyncio.Queue()
+            pending = set(unique_channel_ids)
+            tasks = [
+                asyncio.create_task(
+                    stream_channel(channel, docs_by_channel.get(channel, []), queue)
+                )
+                for channel in unique_channel_ids
+            ]
+            
+            try:
+                while pending:
+                    event = await queue.get()
+                    event_type = event.pop("type", "data")
+                    
+                    if event_type in ("metadata", "complete", "error"):
+                        yield f"event: {event_type}\n"
+                    yield f"data: {json.dumps(event)}\n\n"
+                    
+                    if event_type in ("complete", "error"):
+                        pending.discard(event.get("channelId"))
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        
+        background_tasks.add_task(
+            persist_stream_results,
+            chat_id,
+            query,
+            unique_channel_ids,
+            was_new_chat,
+            answer_container,
+            parent_message_id,
+        )
         
         return StreamingResponse(
             generate_response(),
@@ -509,7 +516,7 @@ async def stream_chat_response(
             headers={
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",  # Disable buffering in nginx
+                "X-Accel-Buffering": "no",
             }
         )
         
@@ -521,3 +528,4 @@ async def stream_chat_response(
             status_code=500,
             detail=f"Failed to stream response: {str(e)}"
         )
+

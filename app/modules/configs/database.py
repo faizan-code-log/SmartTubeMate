@@ -7,8 +7,7 @@ while using the new refactored database structure.
 For new code, prefer importing from app.modules.configs.db directly.
 """
 
-import datetime
-from typing import Generator, List, Dict, Optional
+from typing import Generator
 
 # Import from new structure
 from app.modules.configs.db.connection import (
@@ -22,7 +21,8 @@ from app.modules.configs.db.models import (
     YtChannel,
     Chat,
     MsgType,
-    Conversation,
+    Message,
+    MessageChannel,
 )
 from app.modules.configs.db.operations import (
     add_ingested,
@@ -39,6 +39,8 @@ from app.modules.configs.db.operations import (
     get_chats,
     update_chat_label,
     add_message,
+    add_message_channels,
+    get_message_channels,
     get_a_conversation,
     is_chat_new,
 )
@@ -72,7 +74,8 @@ __all__ = [
     "YtChannel",
     "Chat",
     "MsgType",
-    "Conversation",
+    "Message",
+    "MessageChannel",
     # Operations
     "add_ingested",
     "get_video_status",
@@ -88,34 +91,8 @@ __all__ = [
     "get_chats",
     "update_chat_label",
     "add_message",
+    "add_message_channels",
+    "get_message_channels",
     "get_a_conversation",
     "is_chat_new",
 ]
-
-# Handle backward compatibility for add_message
-# Old code uses: add_message(db, channel_id, chat_id, msgtype, messageText, docs)
-# New code uses: add_message(session, channel_id, chat_id, msgtype, message_text, response_metadata)
-def add_message_compat(
-    db: Session,
-    channel_id: int,
-    chat_id: int,
-    msgtype: int,
-    messageText: str,
-    docs: Dict = None,
-) -> int:
-    """
-    Backward compatible add_message function.
-    Handles both old parameter names (messageText, docs) and new ones.
-    """
-    from app.modules.configs.db.operations import add_message as _add_message
-    return _add_message(
-        session=db,
-        channel_id=channel_id,
-        chat_id=chat_id,
-        msgtype=msgtype,
-        message_text=messageText,
-        response_metadata=docs,
-    )
-
-# Override add_message with compatible version
-add_message = add_message_compat

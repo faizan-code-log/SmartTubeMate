@@ -9,7 +9,7 @@ if __name__ == "__main__":
     # Format: "module.path:variable_name"
     uvicorn.run(
         "app.app:app",
-        host="127.0.0.1",
+        host="0.0.0.0",  # Changed to 0.0.0.0 to allow connections from other devices
         port=8000,
         reload=True,
         log_level="info"

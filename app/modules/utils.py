@@ -8,7 +8,7 @@ from langchain.text_splitter import (
     RecursiveCharacterTextSplitter,
     CharacterTextSplitter,
 )
-from app.config import VECTOR_DB_DIR
+from app.config import VECTOR_DB_DIR, VECTOR_DB_COLLECTION
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -41,10 +41,11 @@ def get_splitter(
     return splitter
 
 
-def get_vector_store(collection_name: str) -> Chroma:
+def get_vector_store(collection_name: Optional[str] = None) -> Chroma:
     embedding = EmbeddingLoader(model_type="huggingface")
+    target_collection = collection_name or VECTOR_DB_COLLECTION
     vector_store = Chroma(
-        collection_name=collection_name,
+        collection_name=target_collection,
         embedding_function=embedding.get_embeddings(),
         persist_directory=VECTOR_DB_DIR,
     )

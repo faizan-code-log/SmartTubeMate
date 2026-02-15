@@ -1,3 +1,5 @@
+
+
 """
 Database Operations
 
@@ -6,9 +8,9 @@ All database CRUD operations with proper error handling and transaction manageme
 
 import datetime
 from app.modules.configs.logging_config import get_logger
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Sequence
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.modules.configs.db.models import (
@@ -17,10 +19,60 @@ from app.modules.configs.db.models import (
     YtChannel,
     Chat,
     MsgType,
-    Conversation,
+    Message,
+    MessageChannel,
 )
 
 logger = get_logger(__name__)
+
+
+
+# ==================== SERIALIZATION HELPERS ====================
+
+def _serialize_chat(chat: Chat) -> Dict:
+    return {
+        "id": chat.id,
+        "title": chat.title,
+        "createdAt": _to_iso_datetime(chat.createdAt),
+        "updatedAt": _to_iso_datetime(chat.updatedAt),
+    }
+
+
+def _serialize_message(msg: Message) -> Dict:
+    metadata = None
+    if msg.response_metadata and isinstance(msg.response_metadata, dict):
+        metadata = msg.response_metadata
+    return {
+        "id": msg.id,
+        "msgType": msg.msgtype,
+        "msgText": msg.messageText,
+        "channelId": msg.channelId,
+        "parentMessageId": msg.parentMessageId,
+        "metadata": metadata,
+        "createdAt": _to_iso_datetime(msg.createdAt),
+    }
+
+
+def _serialize_orphan_parent(parent_id: int, created_at: datetime.datetime) -> Dict:
+    return {
+        "id": parent_id,
+        "msgType": 1,
+        "msgText": "",
+        "channelId": None,
+        "parentMessageId": None,
+        "metadata": None,
+        "createdAt": _to_iso_datetime(created_at),
+        "responses": [],
+    }
+
+
+def _to_iso_datetime(value: Optional[datetime.datetime]) -> Optional[str]:
+    if value is None:
+        return None
+    try:
+        return value.isoformat()
+    except Exception:
+        return value.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 # ==================== INGESTED OPERATIONS ====================
@@ -191,7 +243,7 @@ def add_new_channel(
     session: Session,
     url: str,
     channel_name: str,
-    channel_profile_url: str
+    channel_profile_url: Optional[str] = None,
 ) -> Optional[int]:
     """
     Add a new YouTube channel.
@@ -207,9 +259,9 @@ def add_new_channel(
     """
     try:
         yt_channel = YtChannel(
-            channelUrl=url,
-            channelName=channel_name,
-            profile=channel_profile_url
+            url=url,
+            name=channel_name,
+            profileImg=channel_profile_url,
         )
         
         session.add(yt_channel)
@@ -302,83 +354,69 @@ def get_channel_name(session: Session, channel_id: int) -> Optional[str]:
 
 # ==================== CHAT OPERATIONS ====================
 
-def add_new_chat(session: Session, channel_id: int, preview_text: str = "New Chat") -> int:
+def add_new_chat(session: Session, title: Optional[str] = None) -> int:
     """
-    Add a new chat session.
-    
-    New chats are created with isNew=True, which will be set to False
-    when the first message is added.
+    Add a new chat session (channel-agnostic).
     
     Args:
         session: Database session
-        channel_id: Channel ID
-        preview_text: Preview text for the chat
+        title: Optional chat title/preview
     
     Returns:
         Chat ID
     """
     try:
-        yt_chat = Chat(
-            channelId=channel_id,
-            previewText=preview_text,
-            isNew=True  # New chat starts as new
-        )
-        
-        session.add(yt_chat)
+        chat = Chat(title=title)
+        session.add(chat)
         session.flush()
-        session.refresh(yt_chat)
+        session.refresh(chat)
         session.commit()
         
-        logger.info(f"Added new chat for channel {channel_id} (ID: {yt_chat.id}, isNew=True)")
-        return yt_chat.id
+        logger.info(f"Added new chat (ID: {chat.id})")
+        return chat.id
         
     except SQLAlchemyError as e:
         session.rollback()
-        logger.error(f"Error adding chat for channel {channel_id}: {str(e)}")
+        logger.error(f"Error adding chat: {str(e)}")
         raise
 
 
-def get_chats(session: Session, channel_id: int) -> List[Dict]:
+def get_chats(session: Session, limit: Optional[int] = None) -> List[Dict]:
     """
-    Get all chats for a channel.
+    Get chats ordered by most recent activity.
     
     Args:
         session: Database session
-        channel_id: Channel ID
+        limit: Optional limit on records
     
     Returns:
         List of chat dictionaries
     """
     try:
-        result = session.execute(
-            select(Chat).where(Chat.channelId == channel_id)
-        )
+        query = select(Chat).order_by(Chat.updatedAt.desc())
+        if limit:
+            query = query.limit(limit)
+        result = session.execute(query)
         chats = result.scalars().all()
         return [
-            {
-                "id": chat.id,
-                "previewText": chat.previewText,
-                "isNew": chat.isNew
-            }
+            _serialize_chat(chat)
             for chat in chats
         ]
     except SQLAlchemyError as e:
-        logger.error(f"Error retrieving chats for channel {channel_id}: {str(e)}")
+        logger.error(f"Error retrieving chats: {str(e)}")
         raise
 
 
 def update_chat_label(
     session: Session,
-    channel_id: int,
     chat_id: int,
-    label: str
+    label: str,
 ) -> bool:
     """
     Update chat preview text/label.
     
     Args:
         session: Database session
-        channel_id: Channel ID
         chat_id: Chat ID
         label: New label text
     
@@ -386,19 +424,17 @@ def update_chat_label(
         True if updated, False if chat not found
     """
     try:
-        chat_obj = session.query(Chat).filter_by(
-            channelId=channel_id,
-            id=chat_id
-        ).first()
+        chat_obj = session.query(Chat).filter_by(id=chat_id).first()
         
         if chat_obj:
-            chat_obj.previewText = label
+            chat_obj.title = label
+            chat_obj.updatedAt = datetime.datetime.utcnow()
             session.flush()
             session.commit()
-            logger.info(f"Updated chat label for chat {chat_id} of channel {channel_id}")
+            logger.info(f"Updated chat label for chat {chat_id}")
             return True
         else:
-            logger.warning(f"Chat not found: channel {channel_id}, chat {chat_id}")
+            logger.warning(f"Chat not found: chat {chat_id}")
             return False
             
     except SQLAlchemyError as e:
@@ -407,158 +443,164 @@ def update_chat_label(
         raise
 
 
-def is_chat_new(session: Session, channel_id: int, chat_id: int) -> bool:
+def is_chat_new(session: Session, chat_id: int) -> bool:
     """
     Check if a chat is new (has no messages).
     
-    This is a lightweight operation that reads the isNew flag from the chat table,
-    avoiding any queries to the conversation table.
-    
     Args:
         session: Database session
-        channel_id: Channel ID
         chat_id: Chat ID
     
     Returns:
         True if chat is new (has no messages), False otherwise
     """
     try:
-        result = session.execute(
-            select(Chat.isNew).where(
-                (Chat.channelId == channel_id) &
-                (Chat.id == chat_id)
-            )
-        )
-        is_new = result.scalar_one_or_none()
-        
-        # If chat doesn't exist, return False (not new)
-        if is_new is None:
-            logger.warning(f"Chat not found: channel {channel_id}, chat {chat_id}")
-            return False
-        
-        return bool(is_new)
+        exists = session.execute(
+            select(Message.id).where(Message.chatId == chat_id).limit(1)
+        ).scalar_one_or_none()
+        return exists is None
     except SQLAlchemyError as e:
         logger.error(f"Error checking if chat is new: {str(e)}")
         raise
 
 
-# ==================== CONVERSATION OPERATIONS ====================
+# ==================== MESSAGE OPERATIONS ====================
 
 def add_message(
     session: Session,
-    channel_id: int,
     chat_id: int,
     msgtype: int,
-    message_text: str,
+    message_text: Optional[str] = None,
+    parent_message_id: Optional[int] = None,
+    channel_id: Optional[int] = None,
     response_metadata: Optional[Dict] = None,
 ) -> int:
     """
-    Add a new conversation message.
-    
-    When the first message is added, the chat's isNew flag is set to False.
+    Insert a message (user prompt or channel response).
     
     Args:
         session: Database session
-        channel_id: Channel ID
         chat_id: Chat ID
         msgtype: Message type code
-        message_text: Message text
-        response_metadata: Optional response metadata dictionary
+        message_text: Message body
+        parent_message_id: Parent user message ID (for channel responses)
+        channel_id: Channel ID if this is a channel response
+        response_metadata: Optional metadata payload
     
     Returns:
         Message ID
     """
     try:
-        # Check if this is the first message (chat is new)
-        chat_obj = session.query(Chat).filter_by(
-            channelId=channel_id,
-            id=chat_id
-        ).first()
-        
-        # If chat is new, mark it as not new after adding first message
-        is_first_message = chat_obj and chat_obj.isNew
-        
-        message = Conversation(
-            channelId=channel_id,
+        message = Message(
             chatId=chat_id,
+            parentMessageId=parent_message_id,
+            channelId=channel_id,
             msgtype=msgtype,
             messageText=message_text,
-            response_metadata=response_metadata
+            response_metadata=response_metadata,
         )
         
         session.add(message)
-        session.flush()  # Trigger generates the ID here (BEFORE INSERT trigger)
+        session.flush()
+        message_id = message.id
         
-        # The database trigger sets the ID during flush, but SQLAlchemy refresh() fails
-        # Query the max ID for this chat to get the trigger-generated ID
-        from sqlalchemy import func
-        result = session.execute(
-            select(func.max(Conversation.id)).where(
-                (Conversation.channelId == channel_id) &
-                (Conversation.chatId == chat_id)
-            )
-        )
-        message_id = result.scalar()
-        
-        if not message_id:
-            raise SQLAlchemyError("Could not retrieve message ID after insert - trigger may have failed")
-        
-        # Update chat state if this is the first message
-        if is_first_message:
-            chat_obj.isNew = False
-            logger.debug(f"Marked chat {chat_id} of channel {channel_id} as not new (first message added)")
+        chat_obj = session.query(Chat).filter_by(id=chat_id).first()
+        if chat_obj:
+            chat_obj.updatedAt = datetime.datetime.utcnow()
         
         session.commit()
-        
-        logger.debug(f"Added message to chat {chat_id} of channel {channel_id} (ID: {message_id})")
+        logger.debug(
+            "Added message id=%s chat=%s parent=%s channel=%s",
+            message_id,
+            chat_id,
+            parent_message_id,
+            channel_id,
+        )
         return message_id
-        
     except SQLAlchemyError as e:
         session.rollback()
         logger.error(f"Error adding message: {str(e)}")
         raise
 
 
-def get_a_conversation(
+def add_message_channels(
     session: Session,
-    channel_id: int,
-    chat_id: int
-) -> List[Dict]:
+    message_id: int,
+    channel_ids: Sequence[int],
+) -> None:
     """
-    Get all messages in a conversation.
+    Persist channel selections for a user prompt message.
+    """
+    if not channel_ids:
+        return
     
-    Args:
-        session: Database session
-        channel_id: Channel ID
-        chat_id: Chat ID
-    
-    Returns:
-        List of message dictionaries
+    try:
+        unique_channels = {cid for cid in channel_ids if cid is not None}
+        if not unique_channels:
+            return
+        
+        session.query(MessageChannel).filter_by(messageId=message_id).delete()
+        
+        session.bulk_save_objects(
+            [
+                MessageChannel(messageId=message_id, channelId=cid)
+                for cid in unique_channels
+            ]
+        )
+        session.commit()
+    except SQLAlchemyError as e:
+        session.rollback()
+        logger.error(f"Error saving message channels: {str(e)}")
+        raise
+
+
+def get_message_channels(session: Session, message_id: int) -> List[int]:
+    """
+    Retrieve channel IDs linked to a user prompt message.
     """
     try:
         result = session.execute(
-            select(Conversation)
-            .where(
-                (Conversation.channelId == channel_id) &
-                (Conversation.chatId == chat_id)
-            )
-            .order_by(Conversation.id.asc())
+            select(MessageChannel.channelId).where(MessageChannel.messageId == message_id)
+        )
+        return [row[0] for row in result.all()]
+    except SQLAlchemyError as e:
+        logger.error(f"Error retrieving message channels: {str(e)}")
+        raise
+
+
+def get_a_conversation(
+    session: Session,
+    chat_id: int,
+) -> List[Dict]:
+    """
+    Return all messages for a chat (ordered chronologically).
+    """
+    try:
+        result = session.execute(
+            select(Message)
+            .where(Message.chatId == chat_id)
+            .order_by(Message.createdAt.asc(), Message.id.asc())
         )
         messages = result.scalars().all()
         
-        return [
-            {
-                "id": msg.id,
-                "msgType": msg.msgtype,
-                "msgText": msg.messageText,
-                "metadata": (
-                    msg.response_metadata.get("metadata")
-                    if msg.response_metadata and "metadata" in msg.response_metadata
-                    else None
-                ),
-            }
-            for msg in messages
-        ]
+        response: List[Dict] = []
+        current_parent: Optional[Dict] = None
+        
+        for msg in messages:
+            serialized = _serialize_message(msg)
+            
+            if msg.parentMessageId is None:
+                current_parent = serialized
+                current_parent["responses"] = []
+                response.append(current_parent)
+                continue
+            
+            if current_parent is None or current_parent["id"] != msg.parentMessageId:
+                current_parent = _serialize_orphan_parent(msg.parentMessageId, msg.createdAt)
+                response.append(current_parent)
+            
+            current_parent.setdefault("responses", []).append(serialized)
+        return response
     except SQLAlchemyError as e:
         logger.error(f"Error retrieving conversation: {str(e)}")
         raise

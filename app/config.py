@@ -19,6 +19,10 @@ dbConnection = {
     "DB_USER": os.getenv("DB_USER") or "postgres",
 }
 VECTOR_DB_DIR = os.getenv("VECTOR_DB_DIR") or "./app/database"
+VECTOR_DB_COLLECTION = os.getenv("VECTOR_DB_COLLECTION") or "smarttubemate_global"
+VECTOR_DB_ENABLE_PER_CHANNEL = (
+    (os.getenv("VECTOR_DB_ENABLE_PER_CHANNEL") or "true").lower() == "true"
+)
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 

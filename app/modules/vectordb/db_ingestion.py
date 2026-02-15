@@ -18,7 +18,7 @@ def load_file(file: str) -> Dict[str, Union[str, List[Dict[str, Union[float, str
     return content
 
 
-def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
+def ingest_file(file: str, channel_id: int, channel_url: str, video_url: str) -> bool:
     logger.info(f"Ingestion of video '{file.split(".")[0]}'")
     try:
         segments = load_file(file)
@@ -27,6 +27,8 @@ def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
             doc = Document(
                 page_content=segment["text"],
                 metadata={
+                    "channel_id": channel_id,
+                    "channel_url": channel_url,
                     "start": segment["start"],
                     "end": segment["end"],
                     "title": segments["title"],
@@ -36,12 +38,15 @@ def ingest_file(file: str, channel_url: str, video_url: str) -> bool:
             )
             docs.append(doc)
 
-        # Get Chroma Vector Db
-        collection = channel_url.split("/")[-1]
-        db = get_vector_store(collection_name=collection)
-        db.add_documents(docs)
-
-        logger.info(f"Added video '{segments["title"]}' in vector database")
+        # Always add documents to global collection
+        global_db = get_vector_store()
+        global_db.add_documents(docs)
+        logger.info(
+            "Added video '%s' to global collection (channel_id=%s)",
+            segments["title"],
+            channel_id,
+        )
+        
     except Exception as e:
         logger.error(f"Error in ingesting video '{segments.get("title", "unknown")}': {e.__str__()}", exc_info=True)
         return False

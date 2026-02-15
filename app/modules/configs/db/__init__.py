@@ -18,7 +18,8 @@ from app.modules.configs.db.models import (
     YtChannel,
     Chat,
     MsgType,
-    Conversation,
+    Message,
+    MessageChannel,
 )
 from app.modules.configs.db.operations import (
     # Ingested operations
@@ -55,7 +56,8 @@ __all__ = [
     "YtChannel",
     "Chat",
     "MsgType",
-    "Conversation",
+    "Message",
+    "MessageChannel",
     # Operations
     "add_ingested",
     "get_video_status",

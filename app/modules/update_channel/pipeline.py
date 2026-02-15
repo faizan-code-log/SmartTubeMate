@@ -100,7 +100,12 @@ def pipeline(channel_id: int, job_id: Optional[str] = None) -> Union[bool, None]
                 
                 # Process ingestion if transcription was successful
                 if transcription_path:
-                    ingestion_success = process_video_ingestion(transcription_path, video_url, channel_url)
+                    ingestion_success = process_video_ingestion(
+                        transcription_path,
+                        video_url,
+                        channel_id,
+                        channel_url,
+                    )
                     if ingestion_success:
                         success_count += 1
                         logger.info(f"Successfully processed video: {video_url}")
@@ -189,13 +194,19 @@ def process_video_transcription(video_url: str) -> Optional[str]:
         return None
 
 
-def process_video_ingestion(transcription_path: str, video_url: str, channel_url: str) -> bool:
+def process_video_ingestion(
+    transcription_path: str,
+    video_url: str,
+    channel_id: int,
+    channel_url: str,
+) -> bool:
     """
     Process ingestion for a video based on its current status.
     
     Args:
         transcription_path: Path to transcription file
         video_url: URL of the video to process
+        channel_id: Source channel ID
         channel_url: URL of the channel (for context)
         
     Returns:
@@ -211,7 +222,7 @@ def process_video_ingestion(transcription_path: str, video_url: str, channel_url
                 logger.info(f"Processing ingestion for video: {video_url}")
                 
                 if transcription_path:
-                    if ingest_file(transcription_path, channel_url, video_url):
+                    if ingest_file(transcription_path, channel_id, channel_url, video_url):
                         update_ingested_status(session, video_url, STATUS_INGESTION)  # Mark as complete
                         logger.info(f"Ingestion completed for video: {video_url}")
                         return True
